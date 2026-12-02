@@ -55,6 +55,9 @@ public:
     QFuture<NewSessionResult> loadSession(
         const LoadSessionParams &params,
         std::chrono::milliseconds timeout = std::chrono::seconds(60));
+    QFuture<ListSessionsResult> listSessions(
+        const ListSessionsParams &params = {},
+        std::chrono::milliseconds timeout = std::chrono::seconds(30));
     QFuture<PromptResult> prompt(
         const QString &sessionId,
         const QList<ContentBlock> &blocks,

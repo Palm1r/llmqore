@@ -185,6 +185,35 @@ constexpr auto jsonSchema(const LoadSessionParams *)
         omitEmpty("additionalDirectories", &LoadSessionParams::additionalDirectories));
 }
 
+constexpr auto jsonSchema(const ListSessionsParams *)
+{
+    return std::make_tuple(
+        omitEmpty("cwd", &ListSessionsParams::cwd),
+        omitEmpty("cursor", &ListSessionsParams::cursor));
+}
+
+constexpr auto jsonSchema(const SessionInfo *)
+{
+    return std::make_tuple(
+        field("sessionId", &SessionInfo::sessionId),
+        field("cwd", &SessionInfo::cwd),
+        omitEmpty("additionalDirectories", &SessionInfo::additionalDirectories),
+        omitEmpty("title", &SessionInfo::title),
+        omitEmpty("updatedAt", &SessionInfo::updatedAt));
+}
+
+constexpr auto jsonSchema(const ListSessionsResult *)
+{
+    return std::make_tuple(
+        field("sessions", &ListSessionsResult::sessions),
+        omitEmpty("nextCursor", &ListSessionsResult::nextCursor));
+}
+
+constexpr auto jsonExtras(const ListSessionsResult *)
+{
+    return &ListSessionsResult::extras;
+}
+
 constexpr auto jsonSchema(const ContentBlock *)
 {
     return std::make_tuple(

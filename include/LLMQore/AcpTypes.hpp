@@ -364,6 +364,37 @@ struct LLMQORE_EXPORT LoadSessionParams
     static LoadSessionParams fromJson(const QJsonObject &obj);
 };
 
+struct LLMQORE_EXPORT ListSessionsParams
+{
+    QString cwd;
+    QString cursor;
+
+    QJsonObject toJson() const;
+    static ListSessionsParams fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT SessionInfo
+{
+    QString sessionId;
+    QString cwd;
+    QStringList additionalDirectories;
+    QString title;
+    QString updatedAt;
+
+    QJsonObject toJson() const;
+    static SessionInfo fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ListSessionsResult
+{
+    QList<SessionInfo> sessions;
+    QString nextCursor;
+    QJsonObject extras;
+
+    QJsonObject toJson() const;
+    static ListSessionsResult fromJson(const QJsonObject &obj);
+};
+
 struct LLMQORE_EXPORT EmbeddedResource
 {
     QString uri;

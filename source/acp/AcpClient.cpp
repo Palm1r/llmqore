@@ -149,6 +149,16 @@ QFuture<NewSessionResult> AcpClient::loadSession(
         });
 }
 
+QFuture<ListSessionsResult> AcpClient::listSessions(
+    const ListSessionsParams &params, std::chrono::milliseconds timeout)
+{
+    return LLMQore::compat(
+               m_peer->request(QLatin1String(Method::ListSessions), params.toJson(), timeout))
+        .then(this, [](const QJsonValue &v) -> ListSessionsResult {
+            return ListSessionsResult::fromJson(v.toObject());
+        });
+}
+
 QFuture<PromptResult> AcpClient::prompt(
     const QString &sessionId,
     const QList<ContentBlock> &blocks,

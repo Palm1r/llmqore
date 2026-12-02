@@ -192,6 +192,41 @@ TEST_F(AcpLoopbackTest, NewSessionRegistersSessionId)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, ListSessionsSendsParamsAndReturnsSessions)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    QJsonObject seen;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::ListSessions), [&](const QJsonObject &params) {
+            seen = params;
+            return resolvedJson(QJsonObject{
+                {"sessions",
+                 QJsonArray{QJsonObject{{"sessionId", "sess-1"}, {"cwd", "/home/user/project"}}}},
+                {"nextCursor", QJsonValue()}});
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+
+    ListSessionsParams params;
+    params.cwd = "/home/user/project";
+    params.cursor = "page-2";
+    const ListSessionsResult result = waitForFuture(client.listSessions(params));
+
+    const QJsonObject expectedRequest{{"cwd", "/home/user/project"}, {"cursor", "page-2"}};
+    EXPECT_EQ(seen, expectedRequest);
+
+    ASSERT_EQ(result.sessions.size(), 1);
+    EXPECT_EQ(result.sessions.first().sessionId, "sess-1");
+    EXPECT_TRUE(result.nextCursor.isEmpty());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, SetConfigOptionRoundTripsAndUpdatesArrive)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
