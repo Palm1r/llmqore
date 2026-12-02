@@ -277,6 +277,30 @@ TEST(AcpTypes, BooleanConfigOptionsCapabilityIsOffUnlessAdvertised)
         ClientCapabilities::fromJson(booleanAdvertised).session.configOptions.boolean.has_value());
 }
 
+TEST(AcpTypes, ResumeSessionParamsMatchTheSchema)
+{
+    ResumeSessionParams p;
+    p.sessionId = "sess_789xyz";
+    p.cwd = "/home/user/project";
+    const QJsonObject requiredOnly{{"sessionId", "sess_789xyz"}, {"cwd", "/home/user/project"}};
+    EXPECT_EQ(p.toJson(), requiredOnly);
+
+    p.mcpServers.append(
+        McpServer::stdio("filesystem", "/path/to/mcp-server", {"--mode", "filesystem"}));
+    p.additionalDirectories = QStringList{"/home/user/shared"};
+    const QJsonObject wire{
+        {"sessionId", "sess_789xyz"},
+        {"cwd", "/home/user/project"},
+        {"mcpServers",
+         QJsonArray{QJsonObject{
+             {"name", "filesystem"},
+             {"command", "/path/to/mcp-server"},
+             {"args", QJsonArray{"--mode", "filesystem"}},
+             {"env", QJsonArray{}}}}},
+        {"additionalDirectories", QJsonArray{"/home/user/shared"}}};
+    EXPECT_EQ(p.toJson(), wire);
+}
+
 TEST(AcpTypes, ListSessionsParamsMatchTheSchema)
 {
     EXPECT_EQ(ListSessionsParams{}.toJson(), QJsonObject{});

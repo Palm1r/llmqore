@@ -393,6 +393,16 @@ LoadSessionParams LoadSessionParams::fromJson(const QJsonObject &obj)
     return Json::fromJson<LoadSessionParams>(obj);
 }
 
+QJsonObject ResumeSessionParams::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ResumeSessionParams ResumeSessionParams::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ResumeSessionParams>(obj);
+}
+
 QJsonObject ListSessionsParams::toJson() const
 {
     return Json::toJson(*this);

@@ -192,6 +192,45 @@ TEST_F(AcpLoopbackTest, NewSessionRegistersSessionId)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, ResumeSessionSendsParamsAndRegistersSessionId)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    const QJsonObject answer{
+        {"modes",
+         QJsonObject{
+             {"currentModeId", "ask"},
+             {"availableModes", QJsonArray{QJsonObject{{"id", "ask"}, {"name", "Ask"}}}}}}};
+
+    QJsonObject seen;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::ResumeSession), [&](const QJsonObject &params) {
+            seen = params;
+            return resolvedJson(answer);
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+
+    ResumeSessionParams params;
+    params.sessionId = "sess-old";
+    params.cwd = "/home/user/project";
+    const NewSessionResult result = waitForFuture(client.resumeSession(params));
+
+    const QJsonObject expectedRequest{{"sessionId", "sess-old"}, {"cwd", "/home/user/project"}};
+    EXPECT_EQ(seen, expectedRequest);
+
+    ASSERT_TRUE(result.modes.has_value());
+    EXPECT_EQ(result.modes->currentModeId, "ask");
+    ASSERT_EQ(client.sessionIds().size(), 1);
+    EXPECT_EQ(client.sessionIds().first(), "sess-old");
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, ListSessionsSendsParamsAndReturnsSessions)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

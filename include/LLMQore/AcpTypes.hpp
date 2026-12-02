@@ -364,6 +364,17 @@ struct LLMQORE_EXPORT LoadSessionParams
     static LoadSessionParams fromJson(const QJsonObject &obj);
 };
 
+struct LLMQORE_EXPORT ResumeSessionParams
+{
+    QString sessionId;
+    QString cwd;
+    QList<McpServer> mcpServers;
+    QStringList additionalDirectories;
+
+    QJsonObject toJson() const;
+    static ResumeSessionParams fromJson(const QJsonObject &obj);
+};
+
 struct LLMQORE_EXPORT ListSessionsParams
 {
     QString cwd;

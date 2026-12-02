@@ -185,6 +185,15 @@ constexpr auto jsonSchema(const LoadSessionParams *)
         omitEmpty("additionalDirectories", &LoadSessionParams::additionalDirectories));
 }
 
+constexpr auto jsonSchema(const ResumeSessionParams *)
+{
+    return std::make_tuple(
+        field("sessionId", &ResumeSessionParams::sessionId),
+        field("cwd", &ResumeSessionParams::cwd),
+        omitEmpty("mcpServers", &ResumeSessionParams::mcpServers),
+        omitEmpty("additionalDirectories", &ResumeSessionParams::additionalDirectories));
+}
+
 constexpr auto jsonSchema(const ListSessionsParams *)
 {
     return std::make_tuple(
