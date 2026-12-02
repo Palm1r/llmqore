@@ -266,6 +266,69 @@ TEST_F(AcpLoopbackTest, ListSessionsSendsParamsAndReturnsSessions)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, CloseSessionSendsSessionIdAndForgetsSession)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    agent.sessionId = "sess-1";
+    serverTransport->start();
+
+    QJsonObject seen;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::CloseSession), [&](const QJsonObject &params) {
+            seen = params;
+            return resolvedJson(QJsonObject{});
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    waitForFuture(client.newSession(NewSessionParams{}));
+    ASSERT_EQ(client.sessionIds().size(), 1);
+
+    QFuture<void> closed = client.closeSession("sess-1");
+    waitForVoidFuture(closed);
+    EXPECT_NO_THROW(closed.waitForFinished());
+
+    const QJsonObject expectedRequest{{"sessionId", "sess-1"}};
+    EXPECT_EQ(seen, expectedRequest);
+    EXPECT_TRUE(client.sessionIds().isEmpty());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, CloseSessionTreatsOnlyNotFoundAsClosed)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    agent.sessionId = "sess-1";
+    serverTransport->start();
+
+    int code = -32603;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::CloseSession), [&](const QJsonObject &) {
+            return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(code, "refused"));
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    waitForFuture(client.newSession(NewSessionParams{}));
+
+    QFuture<void> failed = client.closeSession("sess-1");
+    waitForVoidFuture(failed);
+    EXPECT_THROW(failed.waitForFinished(), Rpc::RemoteError);
+    EXPECT_EQ(client.sessionIds().size(), 1);
+
+    code = -32002;
+    QFuture<void> closed = client.closeSession("sess-1");
+    waitForVoidFuture(closed);
+    EXPECT_NO_THROW(closed.waitForFinished());
+    EXPECT_TRUE(client.sessionIds().isEmpty());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, SetConfigOptionRoundTripsAndUpdatesArrive)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

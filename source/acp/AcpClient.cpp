@@ -171,6 +171,26 @@ QFuture<ListSessionsResult> AcpClient::listSessions(
         });
 }
 
+QFuture<void> AcpClient::closeSession(const QString &sessionId, std::chrono::milliseconds timeout)
+{
+    return LLMQore::compat(m_peer->request(
+                               QLatin1String(Method::CloseSession),
+                               QJsonObject{{"sessionId", sessionId}},
+                               timeout))
+        .then(this, [](const QJsonValue &) {})
+        .onFailed(
+            this,
+            [](const Rpc::JsonRpcException &e) {
+                try {
+                    e.raise();
+                } catch (const Rpc::RemoteError &remote) {
+                    if (remote.code() != ErrorCode::ResourceNotFound)
+                        throw;
+                }
+            })
+        .then(this, [this, sessionId]() { m_sessions.remove(sessionId); });
+}
+
 QFuture<PromptResult> AcpClient::prompt(
     const QString &sessionId,
     const QList<ContentBlock> &blocks,
