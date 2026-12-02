@@ -329,6 +329,58 @@ TEST_F(AcpLoopbackTest, CloseSessionTreatsOnlyNotFoundAsClosed)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, DeleteSessionSendsSessionIdAndKeepsSession)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    agent.sessionId = "sess-1";
+    serverTransport->start();
+
+    QJsonObject seen;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::DeleteSession), [&](const QJsonObject &params) {
+            seen = params;
+            return resolvedJson(QJsonObject{});
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    waitForFuture(client.newSession(NewSessionParams{}));
+
+    QFuture<void> deleted = client.deleteSession("sess-1");
+    waitForVoidFuture(deleted);
+    EXPECT_NO_THROW(deleted.waitForFinished());
+
+    const QJsonObject expectedRequest{{"sessionId", "sess-1"}};
+    EXPECT_EQ(seen, expectedRequest);
+    EXPECT_EQ(client.sessionIds().size(), 1);
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, DeleteSessionTreatsNotFoundAsDeleted)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::DeleteSession), [&](const QJsonObject &) {
+            return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(-32002, "refused"));
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+
+    QFuture<void> deleted = client.deleteSession("sess-1");
+    waitForVoidFuture(deleted);
+    EXPECT_NO_THROW(deleted.waitForFinished());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, SetConfigOptionRoundTripsAndUpdatesArrive)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

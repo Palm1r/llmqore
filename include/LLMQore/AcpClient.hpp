@@ -63,6 +63,8 @@ public:
         std::chrono::milliseconds timeout = std::chrono::seconds(30));
     QFuture<void> closeSession(
         const QString &sessionId, std::chrono::milliseconds timeout = std::chrono::seconds(30));
+    QFuture<void> deleteSession(
+        const QString &sessionId, std::chrono::milliseconds timeout = std::chrono::seconds(30));
     QFuture<PromptResult> prompt(
         const QString &sessionId,
         const QList<ContentBlock> &blocks,
@@ -132,6 +134,8 @@ private:
     void installHandlers();
     void handleSessionUpdate(const QJsonObject &params);
     ToolCall updateToolCall(const QString &sessionId, const ToolCall &update);
+    QFuture<void> requestAcceptingNotFound(
+        const char *method, const QString &sessionId, std::chrono::milliseconds timeout);
 
     struct SessionState
     {

@@ -173,22 +173,13 @@ QFuture<ListSessionsResult> AcpClient::listSessions(
 
 QFuture<void> AcpClient::closeSession(const QString &sessionId, std::chrono::milliseconds timeout)
 {
-    return LLMQore::compat(m_peer->request(
-                               QLatin1String(Method::CloseSession),
-                               QJsonObject{{"sessionId", sessionId}},
-                               timeout))
-        .then(this, [](const QJsonValue &) {})
-        .onFailed(
-            this,
-            [](const Rpc::JsonRpcException &e) {
-                try {
-                    e.raise();
-                } catch (const Rpc::RemoteError &remote) {
-                    if (remote.code() != ErrorCode::ResourceNotFound)
-                        throw;
-                }
-            })
+    return LLMQore::compat(requestAcceptingNotFound(Method::CloseSession, sessionId, timeout))
         .then(this, [this, sessionId]() { m_sessions.remove(sessionId); });
+}
+
+QFuture<void> AcpClient::deleteSession(const QString &sessionId, std::chrono::milliseconds timeout)
+{
+    return requestAcceptingNotFound(Method::DeleteSession, sessionId, timeout);
 }
 
 QFuture<PromptResult> AcpClient::prompt(
@@ -262,6 +253,22 @@ void AcpClient::shutdown()
     LLMQORE_ASSERT_OWNING_THREAD();
     m_peer->session()->abortPending(QStringLiteral("AcpClient shutdown"));
     m_peer->close();
+}
+
+QFuture<void> AcpClient::requestAcceptingNotFound(
+    const char *method, const QString &sessionId, std::chrono::milliseconds timeout)
+{
+    const QJsonObject params{{"sessionId", sessionId}};
+    return LLMQore::compat(m_peer->request(QLatin1String(method), params, timeout))
+        .then(this, [](const QJsonValue &) {})
+        .onFailed(this, [](const Rpc::JsonRpcException &e) {
+            try {
+                e.raise();
+            } catch (const Rpc::RemoteError &remote) {
+                if (remote.code() != ErrorCode::ResourceNotFound)
+                    throw;
+            }
+        });
 }
 
 void AcpClient::handleSessionUpdate(const QJsonObject &params)
