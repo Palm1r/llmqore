@@ -96,7 +96,7 @@ TEST(ThinkingBlocks, LlamaCppEmitsReasoningOnceNotPerDelta)
 TEST(ThinkingBlocks, OllamaEmitsThinkingOnce)
 {
     FakeHttpTransport transport;
-    OllamaClient client("http://fake.local", "", "qwen-test", &transport);
+    OllamaClient client("http://fake.local", "", "ollama-test", &transport);
 
     QSignalSpy thinkingSpy(&client, &BaseClient::thinkingBlockReceived);
 

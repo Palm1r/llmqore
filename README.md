@@ -10,7 +10,7 @@ Streaming deltas arrive as Qt signals on the object's own thread, async results 
 
 ## What it does
 
-- **LLM REST API** — cloud and local: Claude, OpenAI Chat Completions, OpenAI Responses, Google AI, Mistral, DeepSeek, Qwen, Ollama, llama.cpp; streaming or buffered, images in, reasoning out, token usage, cancellation
+- **LLM REST API** — cloud and local: Claude, OpenAI Chat Completions, OpenAI Responses, Google AI, Mistral, Ollama, llama.cpp; streaming or buffered, images in, reasoning out, token usage, cancellation
 - **Tool calling** — your `BaseTool` subclass, tool loop included, gated by `QFuture<bool>` if you want
 - **MCP** — client and server over stdio, Streamable HTTP or legacy SSE, sharing one tool registry; `mcp-bridge` CLI puts many upstream servers behind one endpoint
 - **Conversation** — one history, translated into each provider's shape, portable between them
@@ -201,7 +201,7 @@ key travels through the protocol — the agent authenticates itself.
 
 <img width="912" alt="example-chat" src="https://github.com/user-attachments/assets/2fb1ea83-1d2d-4016-9c87-56180dbf3301" />
 
-[`example-chat`](example/Main.qml) is a Qt Quick application covering all eight providers,
+[`example-chat`](example/Main.qml) is a Qt Quick application covering all seven providers,
 MCP servers and an ACP agent. Build with `-DLLMQORE_BUILD_EXAMPLES=ON`.
 
 ## Supported providers
@@ -215,8 +215,6 @@ MCP servers and an ACP agent. Build with `-DLLMQORE_BUILD_EXAMPLES=ON`.
 | Ollama | `OllamaClient` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Mistral | `OpenAIClient` + `mistralProfile()` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
 | llama.cpp | `LlamaCppClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| DeepSeek | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| Qwen (DashScope) | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
 
 **Reasoning parsed** means thinking blocks reach you as signals. **Reasoning replayed**
 means they go back into the next request in the form that provider requires — without which

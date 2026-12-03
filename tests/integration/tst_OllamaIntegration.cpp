@@ -20,7 +20,7 @@ protected:
         ProviderTestBase::SetUp();
 
         m_url = getEnvOrDefault("OLLAMA_URL", "http://localhost:11434");
-        m_model = getEnvOrDefault("OLLAMA_MODEL", "qwen3.5:9b");
+        m_model = getEnvOrDefault("OLLAMA_MODEL", "gemma4:12b");
 
         QTcpSocket socket;
         QUrl url(m_url);

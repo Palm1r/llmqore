@@ -338,8 +338,8 @@ TEST(ListModels, OllamaReadsModelsNamePairs)
     EXPECT_EQ(transport.bufferedRequest(0).url(), QUrl("http://fake.local/api/tags"));
 
     const auto models = resolveModels(
-        transport, future, 200, R"({"models":[{"name":"llama3"},{"name":"qwen"}]})");
-    EXPECT_EQ(models, (QStringList{"llama3", "qwen"}));
+        transport, future, 200, R"({"models":[{"name":"llama3"},{"name":"phi4"}]})");
+    EXPECT_EQ(models, (QStringList{"llama3", "phi4"}));
 }
 
 TEST(ListModels, GoogleStripsThePublisherPrefix)
@@ -392,8 +392,8 @@ TEST(ListModels, LlamaCppKeepsTheV1Prefix)
     ASSERT_EQ(transport.bufferedCount(), 1);
     EXPECT_EQ(transport.bufferedRequest(0).url(), QUrl("http://fake.local/v1/models"));
 
-    const auto models = resolveModels(transport, future, 200, R"({"data":[{"id":"qwen.gguf"}]})");
-    EXPECT_EQ(models, (QStringList{"qwen.gguf"}));
+    const auto models = resolveModels(transport, future, 200, R"({"data":[{"id":"phi4.gguf"}]})");
+    EXPECT_EQ(models, (QStringList{"phi4.gguf"}));
 }
 
 TEST(ListModels, OpenAIResponsesReadsDataIdPairs)
@@ -1098,10 +1098,10 @@ TEST(LlamaCppInheritance, AnEmptyModelIsLeftOutOfThePayload)
     ASSERT_EQ(transport.streamCount(), 1);
     EXPECT_FALSE(transport.streamRequest(0).payload().contains("model"));
 
-    client.setModel(QStringLiteral("qwen"));
+    client.setModel(QStringLiteral("phi4"));
     client.ask(QStringLiteral("hi"));
     ASSERT_EQ(transport.streamCount(), 2);
-    EXPECT_EQ(transport.streamRequest(1).payload().value("model").toString(), QStringLiteral("qwen"));
+    EXPECT_EQ(transport.streamRequest(1).payload().value("model").toString(), QStringLiteral("phi4"));
 }
 
 TEST(ReviewRegression, GoogleSpellsOneErrorTheSameWayInBothModes)

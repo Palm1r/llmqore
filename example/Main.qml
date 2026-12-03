@@ -28,11 +28,6 @@ ApplicationWindow {
             needsKey: true
         },
         {
-            name: "DeepSeek",
-            url: "https://api.deepseek.com/v1",
-            needsKey: true
-        },
-        {
             name: "Mistral",
             url: "https://api.mistral.ai",
             needsKey: true

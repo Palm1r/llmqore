@@ -28,8 +28,6 @@ LLMQore::BaseClient *makeClient(
         return new LLMQore::OpenAIClient(url, apiKey, {}, parent);
     if (provider == "OpenAI Responses")
         return new LLMQore::OpenAIResponsesClient(url, apiKey, {}, parent);
-    if (provider == "DeepSeek")
-        return new LLMQore::OpenAIClient(url, apiKey, {}, parent);
     if (provider == "Mistral") {
         auto *mistral = new LLMQore::OpenAIClient(url, apiKey, {}, parent);
         mistral->setProfile(LLMQore::mistralProfile());

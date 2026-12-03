@@ -71,7 +71,6 @@ QString ChatController::envApiKey(const QString &provider) const
         {"Claude", "CLAUDE_API_KEY"},
         {"OpenAI", "OPENAI_API_KEY"},
         {"OpenAI Responses", "OPENAI_API_KEY"},
-        {"DeepSeek", "DEEPSEEK_API_KEY"},
         {"Mistral", "MISTRAL_API_KEY"},
         {"Google AI", "GOOGLE_API_KEY"},
     };

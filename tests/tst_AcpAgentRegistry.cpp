@@ -76,12 +76,12 @@ TEST(AcpAgentRegistry, LoadMergesAndOverridesById)
         {"agents",
          QJsonArray{
              QJsonObject{
-                 {"id", "gemini"}, {"name", "Gemini"}, {"command", "qwen"}},
+                 {"id", "gemini"}, {"name", "Gemini"}, {"command", "gemini-next"}},
              QJsonObject{{"id", "custom"}, {"command", "myacp"}},
          }}});
 
     EXPECT_EQ(reg.size(), 3); // gemini overridden, custom added
-    EXPECT_EQ(reg.entry("gemini")->config.command, "qwen");
+    EXPECT_EQ(reg.entry("gemini")->config.command, "gemini-next");
     EXPECT_EQ(reg.entry("custom")->name, "custom"); // name defaults to id
 }
 
