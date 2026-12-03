@@ -799,3 +799,53 @@ TEST_F(AcpIntegrationTest, ToolTurnRequestsPermissionAndMergesToolCalls)
     EXPECT_TRUE(QFile::exists(outputPath))
         << "the turn did not execute far enough to write the file\n" << context;
 }
+
+TEST_F(AcpIntegrationTest, StoredSessionIsListedClosedResumedAndDeleted)
+{
+    const QJsonObject announced
+        = s_init.agentCapabilities.extras.value(QStringLiteral("sessionCapabilities")).toObject();
+    for (const char *method : {"list", "close", "resume", "delete"}) {
+        if (!announced.value(QLatin1String(method)).isObject())
+            GTEST_SKIP() << "the agent does not announce sessionCapabilities." << method;
+    }
+    const int wait = kRpcTimeoutMs + kSettleSlackMs;
+
+    const NewSessionResult session = openSession();
+    ASSERT_FALSE(session.sessionId.isEmpty()) << agentDiagnostics();
+
+    PromptResult turn;
+    const SettleOutcome prompted = settleValue(
+        s_client->prompt(
+            session.sessionId,
+            {Acp::ContentBlock::makeText(QStringLiteral(
+                "Reply with exactly the two letters OK and nothing else. "
+                "Do not use any tools."))},
+            std::chrono::milliseconds(kTurnTimeoutMs)),
+        kTurnTimeoutMs + kSettleSlackMs,
+        turn);
+    ASSERT_TRUE(prompted.ok()) << "session/prompt failed\n" << describe(prompted);
+
+    ListSessionsParams listParams;
+    listParams.cwd = s_sandbox->path();
+    ListSessionsResult list;
+    const SettleOutcome listed = settleValue(s_client->listSessions(listParams), wait, list);
+    ASSERT_TRUE(listed.ok()) << "session/list failed\n" << describe(listed);
+    QStringList listedIds;
+    for (const SessionInfo &info : list.sessions)
+        listedIds.append(info.sessionId);
+    EXPECT_TRUE(listedIds.contains(session.sessionId)) << agentDiagnostics();
+
+    const SettleOutcome closed = settleVoid(s_client->closeSession(session.sessionId), wait);
+    ASSERT_TRUE(closed.ok()) << "session/close failed\n" << describe(closed);
+
+    ResumeSessionParams resumeParams;
+    resumeParams.sessionId = session.sessionId;
+    resumeParams.cwd = s_sandbox->path();
+    NewSessionResult resumedSession;
+    const SettleOutcome resumed
+        = settleValue(s_client->resumeSession(resumeParams), wait, resumedSession);
+    ASSERT_TRUE(resumed.ok()) << "session/resume failed\n" << describe(resumed);
+
+    const SettleOutcome deleted = settleVoid(s_client->deleteSession(session.sessionId), wait);
+    EXPECT_TRUE(deleted.ok()) << "session/delete failed\n" << describe(deleted);
+}

@@ -97,24 +97,28 @@ inline constexpr int ResourceNotFound = -32002;
 } // namespace ErrorCode
 
 namespace Method {
-inline constexpr const char *Initialize        = "initialize";
-inline constexpr const char *Authenticate      = "authenticate";
-inline constexpr const char *NewSession        = "session/new";
-inline constexpr const char *LoadSession       = "session/load";
-inline constexpr const char *Prompt            = "session/prompt";
-inline constexpr const char *Cancel            = "session/cancel";
-inline constexpr const char *SetMode           = "session/set_mode";
-inline constexpr const char *SetConfigOption   = "session/set_config_option";
+inline constexpr const char *Initialize          = "initialize";
+inline constexpr const char *Authenticate        = "authenticate";
+inline constexpr const char *NewSession          = "session/new";
+inline constexpr const char *LoadSession         = "session/load";
+inline constexpr const char *ListSessions        = "session/list";
+inline constexpr const char *DeleteSession       = "session/delete";
+inline constexpr const char *ResumeSession       = "session/resume";
+inline constexpr const char *CloseSession        = "session/close";
+inline constexpr const char *Prompt              = "session/prompt";
+inline constexpr const char *Cancel              = "session/cancel";
+inline constexpr const char *SetMode             = "session/set_mode";
+inline constexpr const char *SetConfigOption     = "session/set_config_option";
 // agent -> client
-inline constexpr const char *SessionUpdate     = "session/update";
-inline constexpr const char *RequestPermission = "session/request_permission";
-inline constexpr const char *FsReadTextFile    = "fs/read_text_file";
-inline constexpr const char *FsWriteTextFile   = "fs/write_text_file";
-inline constexpr const char *TerminalCreate    = "terminal/create";
-inline constexpr const char *TerminalOutput    = "terminal/output";
+inline constexpr const char *SessionUpdate       = "session/update";
+inline constexpr const char *RequestPermission   = "session/request_permission";
+inline constexpr const char *FsReadTextFile      = "fs/read_text_file";
+inline constexpr const char *FsWriteTextFile     = "fs/write_text_file";
+inline constexpr const char *TerminalCreate      = "terminal/create";
+inline constexpr const char *TerminalOutput      = "terminal/output";
 inline constexpr const char *TerminalWaitForExit = "terminal/wait_for_exit";
-inline constexpr const char *TerminalKill      = "terminal/kill";
-inline constexpr const char *TerminalRelease   = "terminal/release";
+inline constexpr const char *TerminalKill        = "terminal/kill";
+inline constexpr const char *TerminalRelease     = "terminal/release";
 } // namespace Method
 
 struct LLMQORE_EXPORT EnvVariable
@@ -358,6 +362,48 @@ struct LLMQORE_EXPORT LoadSessionParams
 
     QJsonObject toJson() const;
     static LoadSessionParams fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ResumeSessionParams
+{
+    QString sessionId;
+    QString cwd;
+    QList<McpServer> mcpServers;
+    QStringList additionalDirectories;
+
+    QJsonObject toJson() const;
+    static ResumeSessionParams fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ListSessionsParams
+{
+    QString cwd;
+    QString cursor;
+
+    QJsonObject toJson() const;
+    static ListSessionsParams fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT SessionInfo
+{
+    QString sessionId;
+    QString cwd;
+    QStringList additionalDirectories;
+    QString title;
+    QString updatedAt;
+
+    QJsonObject toJson() const;
+    static SessionInfo fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ListSessionsResult
+{
+    QList<SessionInfo> sessions;
+    QString nextCursor;
+    QJsonObject extras;
+
+    QJsonObject toJson() const;
+    static ListSessionsResult fromJson(const QJsonObject &obj);
 };
 
 struct LLMQORE_EXPORT EmbeddedResource

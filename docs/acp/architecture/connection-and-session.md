@@ -1,8 +1,8 @@
 # Connection handshake + session lifecycle
 
 Three phases, matching the ACP spec: **Connection** (`initialize`), optional
-**Authentication** (`authenticate`), and **Session** (`session/new` or
-`session/load`). The host drives all of them; the agent only responds.
+**Authentication** (`authenticate`), and **Session** (`session/new`, `session/load` or
+`session/resume`). The host drives all of them; the agent only responds.
 
 ```mermaid
 sequenceDiagram
@@ -62,6 +62,9 @@ The agent's reply (`agentCapabilities`) tells the host what *it* may use:
 - `promptCapabilities.{image,audio,embeddedContext}` — which `ContentBlock` variants
   are safe to put in `session/prompt`.
 - `loadSession` — whether `session/load` is allowed.
+- `sessionCapabilities.{list,resume,close,delete}` — whether `session/list`,
+  `session/resume`, `session/close` and `session/delete` are allowed. Read them from
+  `AgentCapabilities::extras`.
 - `mcpCapabilities.{http,sse}` — which MCP server transports the agent accepts in
   `session/new` (see below).
 
