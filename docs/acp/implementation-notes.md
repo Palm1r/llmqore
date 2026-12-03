@@ -122,7 +122,7 @@ adapter (the renamed `@zed-industries/claude-code-acp`):
 `stopReason: "end_turn"`, driven by an `AcpClient` host (the `example-chat` ACP path).
 
 This is now automated: [`tests/integration/tst_AcpIntegration.cpp`](../../tests/integration/tst_AcpIntegration.cpp)
-launches the adapter with `npx` and runs nine conformance cases against it. Build with
+launches the adapter with `npx` and runs ten conformance cases against it. Build with
 `-DLLMQORE_BUILD_INTEGRATION_TESTS=ON` and run
 `LLMQoreIntegrationTests --gtest_filter='AcpIntegrationTest.*'` (~20 s, real tokens).
 
