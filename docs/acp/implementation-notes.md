@@ -88,6 +88,10 @@ Three design choices to note:
 | `authenticate` | host → agent | ✓ `AcpClient::authenticate` |
 | `session/new` | host → agent | ✓ `AcpClient::newSession` |
 | `session/load` | host → agent | ✓ `AcpClient::loadSession` |
+| `session/resume` | host → agent | ✓ `AcpClient::resumeSession` |
+| `session/list` | host → agent | ✓ `AcpClient::listSessions` |
+| `session/close` | host → agent | ✓ `AcpClient::closeSession` |
+| `session/delete` | host → agent | ✓ `AcpClient::deleteSession` |
 | `session/prompt` | host → agent | ✓ `AcpClient::prompt` |
 | `session/cancel` | host → agent (notify) | ✓ `AcpClient::cancel` |
 | `session/set_mode` | host → agent | ✓ `AcpClient::setMode` |
@@ -106,6 +110,9 @@ Three design choices to note:
 `agent_thought_chunk`, `tool_call`, `tool_call_update` (merged by `toolCallId`),
 `plan`, `available_commands_update`, `current_mode_update`, `config_option_update`,
 `usage_update` (raw JSON via the `AcpClient::usageUpdated` signal).
+
+`closeSession` and `deleteSession` take the error -32002 (resource not found) as success.
+`closeSession` removes the session from `sessionIds()`; `deleteSession` does not.
 
 ## Live validation
 
