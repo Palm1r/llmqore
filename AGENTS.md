@@ -76,5 +76,9 @@ bridge and build them too when a change affects those targets.
 - Review the diff before pushing. Open a PR against `main`, explain the
   motivation and trade-offs, include test results and any known limitations,
   and leave merging to the maintainer.
+- Assign the PR to the maintainer when opening it (for example,
+  `gh pr create --assignee Palm1r`); nothing assigns it automatically.
+  `.github/CODEOWNERS` requests the maintainer's review on PRs from other
+  authors.
 - Keep credentials, local machine settings and generated build artifacts out
   of the repository.
