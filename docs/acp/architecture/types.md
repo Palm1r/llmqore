@@ -27,7 +27,7 @@ This matches `Mcp::InitializeResult` field-for-idiom; the one deliberate diverge
 | Group | Structs |
 |---|---|
 | Init | `InitializeParams`, `InitializeResult`, `ClientCapabilities`, `AgentCapabilities`, `PromptCapabilities`, `McpCapabilities`, `AuthMethod` |
-| Session | `NewSessionParams`, `NewSessionResult`, `LoadSessionParams`, `SessionMode`, `SessionModeState`, `SessionConfigOption` |
+| Session | `NewSessionParams`, `NewSessionResult`, `LoadSessionParams`, `ResumeSessionParams`, `ListSessionsParams`, `ListSessionsResult`, `SessionInfo`, `SessionMode`, `SessionModeState`, `SessionConfigOption` |
 | Prompt | `PromptParams`, `PromptResult` (`stopReason`) |
 | Content | `ContentBlock` (tagged union), `Annotations`, `EmbeddedResource` |
 | Updates | `SessionUpdate` (tagged union), `ToolCall`, `ToolCallUpdate`, `ToolCallContent`, `ToolCallLocation`, `Plan`, `PlanEntry`, `AvailableCommand` |

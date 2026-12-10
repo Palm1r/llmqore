@@ -35,6 +35,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `CallbackElicitationProvider`, `DirectoryRootsProvider`, `StaticResourceProvider`.
 - `ProviderProfile` and a `*Profile()` function for every bundled client.
 - `Acp::ContentBlockType`, `ToolCallStatus`, `ToolKind`, `ToolCallContentType`, `PlanEntryStatus`, `PlanEntryPriority`, `SessionConfigOptionType` and `ErrorCode` name ACP's values and its two error codes.
+- `AcpClient::listSessions()`, `resumeSession()`, `closeSession()` and `deleteSession()` for ACP's `session/list`, `session/resume`, `session/close` and `session/delete`.
 
 ### Fixed
 

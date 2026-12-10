@@ -393,6 +393,46 @@ LoadSessionParams LoadSessionParams::fromJson(const QJsonObject &obj)
     return Json::fromJson<LoadSessionParams>(obj);
 }
 
+QJsonObject ResumeSessionParams::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ResumeSessionParams ResumeSessionParams::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ResumeSessionParams>(obj);
+}
+
+QJsonObject ListSessionsParams::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ListSessionsParams ListSessionsParams::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ListSessionsParams>(obj);
+}
+
+QJsonObject SessionInfo::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+SessionInfo SessionInfo::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<SessionInfo>(obj);
+}
+
+QJsonObject ListSessionsResult::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ListSessionsResult ListSessionsResult::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ListSessionsResult>(obj);
+}
+
 QJsonObject EmbeddedResource::toJson() const
 {
     QJsonObject o{{"uri", uri}};

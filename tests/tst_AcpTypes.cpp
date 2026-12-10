@@ -277,6 +277,70 @@ TEST(AcpTypes, BooleanConfigOptionsCapabilityIsOffUnlessAdvertised)
         ClientCapabilities::fromJson(booleanAdvertised).session.configOptions.boolean.has_value());
 }
 
+TEST(AcpTypes, ResumeSessionParamsMatchTheSchema)
+{
+    ResumeSessionParams p;
+    p.sessionId = "sess_789xyz";
+    p.cwd = "/home/user/project";
+    const QJsonObject requiredOnly{{"sessionId", "sess_789xyz"}, {"cwd", "/home/user/project"}};
+    EXPECT_EQ(p.toJson(), requiredOnly);
+
+    p.mcpServers.append(
+        McpServer::stdio("filesystem", "/path/to/mcp-server", {"--mode", "filesystem"}));
+    p.additionalDirectories = QStringList{"/home/user/shared"};
+    const QJsonObject wire{
+        {"sessionId", "sess_789xyz"},
+        {"cwd", "/home/user/project"},
+        {"mcpServers",
+         QJsonArray{QJsonObject{
+             {"name", "filesystem"},
+             {"command", "/path/to/mcp-server"},
+             {"args", QJsonArray{"--mode", "filesystem"}},
+             {"env", QJsonArray{}}}}},
+        {"additionalDirectories", QJsonArray{"/home/user/shared"}}};
+    EXPECT_EQ(p.toJson(), wire);
+}
+
+TEST(AcpTypes, ListSessionsParamsMatchTheSchema)
+{
+    EXPECT_EQ(ListSessionsParams{}.toJson(), QJsonObject{});
+
+    ListSessionsParams p;
+    p.cwd = "/home/user/project";
+    p.cursor = "eyJwYWdlIjogMn0=";
+    const QJsonObject wire{{"cwd", "/home/user/project"}, {"cursor", "eyJwYWdlIjogMn0="}};
+    EXPECT_EQ(p.toJson(), wire);
+}
+
+TEST(AcpTypes, ListSessionsResultMatchesTheSchema)
+{
+    const QJsonObject wire{
+        {"sessions",
+         QJsonArray{
+             QJsonObject{
+                 {"sessionId", "sess_abc123def456"},
+                 {"cwd", "/home/user/project"},
+                 {"additionalDirectories", QJsonArray{"/home/user/shared"}},
+                 {"title", "Implement session list API"},
+                 {"updatedAt", "2025-10-29T14:22:15Z"}},
+             QJsonObject{{"sessionId", "sess_uvw345rst678"}, {"cwd", "/home/user/project"}}}},
+        {"nextCursor", "eyJwYWdlIjogM30="},
+        {"_meta", QJsonObject{{"total", 2}}}};
+
+    const ListSessionsResult r = ListSessionsResult::fromJson(wire);
+    ASSERT_EQ(r.sessions.size(), 2);
+    EXPECT_EQ(r.sessions.first().sessionId, "sess_abc123def456");
+    EXPECT_EQ(r.sessions.first().cwd, "/home/user/project");
+    EXPECT_EQ(r.sessions.first().additionalDirectories, QStringList{"/home/user/shared"});
+    EXPECT_EQ(r.sessions.first().title, "Implement session list API");
+    EXPECT_EQ(r.sessions.first().updatedAt, "2025-10-29T14:22:15Z");
+    EXPECT_EQ(r.sessions.last().sessionId, "sess_uvw345rst678");
+    EXPECT_TRUE(r.sessions.last().title.isEmpty());
+    EXPECT_EQ(r.nextCursor, "eyJwYWdlIjogM30=");
+    EXPECT_TRUE(r.extras.contains("_meta"));
+    EXPECT_EQ(r.toJson(), wire);
+}
+
 TEST(AcpTypes, ContentBlockTextRoundTrip)
 {
     const ContentBlock b = ContentBlock::makeText("hello");

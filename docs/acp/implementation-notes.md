@@ -88,6 +88,10 @@ Three design choices to note:
 | `authenticate` | host → agent | ✓ `AcpClient::authenticate` |
 | `session/new` | host → agent | ✓ `AcpClient::newSession` |
 | `session/load` | host → agent | ✓ `AcpClient::loadSession` |
+| `session/resume` | host → agent | ✓ `AcpClient::resumeSession` |
+| `session/list` | host → agent | ✓ `AcpClient::listSessions` |
+| `session/close` | host → agent | ✓ `AcpClient::closeSession` |
+| `session/delete` | host → agent | ✓ `AcpClient::deleteSession` |
 | `session/prompt` | host → agent | ✓ `AcpClient::prompt` |
 | `session/cancel` | host → agent (notify) | ✓ `AcpClient::cancel` |
 | `session/set_mode` | host → agent | ✓ `AcpClient::setMode` |
@@ -107,6 +111,9 @@ Three design choices to note:
 `plan`, `available_commands_update`, `current_mode_update`, `config_option_update`,
 `usage_update` (raw JSON via the `AcpClient::usageUpdated` signal).
 
+`closeSession` and `deleteSession` take the error -32002 (resource not found) as success.
+`closeSession` removes the session from `sessionIds()`; `deleteSession` does not.
+
 ## Live validation
 
 Validated end-to-end against **Claude Code** via the `@agentclientprotocol/claude-agent-acp`
@@ -115,7 +122,7 @@ adapter (the renamed `@zed-industries/claude-code-acp`):
 `stopReason: "end_turn"`, driven by an `AcpClient` host (the `example-chat` ACP path).
 
 This is now automated: [`tests/integration/tst_AcpIntegration.cpp`](../../tests/integration/tst_AcpIntegration.cpp)
-launches the adapter with `npx` and runs nine conformance cases against it. Build with
+launches the adapter with `npx` and runs ten conformance cases against it. Build with
 `-DLLMQORE_BUILD_INTEGRATION_TESTS=ON` and run
 `LLMQoreIntegrationTests --gtest_filter='AcpIntegrationTest.*'` (~20 s, real tokens).
 
