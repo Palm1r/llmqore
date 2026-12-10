@@ -152,11 +152,11 @@ QFuture<NewSessionResult> AcpClient::loadSession(
 QFuture<NewSessionResult> AcpClient::resumeSession(
     const ResumeSessionParams &params, std::chrono::milliseconds timeout)
 {
-    if (!params.sessionId.isEmpty() && !m_sessions.contains(params.sessionId))
-        m_sessions.insert(params.sessionId, SessionState{});
     return LLMQore::compat(
                m_peer->request(QLatin1String(Method::ResumeSession), params.toJson(), timeout))
-        .then(this, [](const QJsonValue &v) -> NewSessionResult {
+        .then(this, [this, sessionId = params.sessionId](const QJsonValue &v) -> NewSessionResult {
+            if (!sessionId.isEmpty() && !m_sessions.contains(sessionId))
+                m_sessions.insert(sessionId, SessionState{});
             return NewSessionResult::fromJson(v.toObject());
         });
 }

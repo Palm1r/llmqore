@@ -231,6 +231,33 @@ TEST_F(AcpLoopbackTest, ResumeSessionSendsParamsAndRegistersSessionId)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, ResumeSessionThatFailsLeavesSessionIdsUnchanged)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::ResumeSession), [](const QJsonObject &) {
+            return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(-32002, "no such session"));
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    waitForFuture(client.newSession(NewSessionParams{}));
+    const QStringList before = client.sessionIds();
+    ASSERT_EQ(before.size(), 1);
+
+    ResumeSessionParams params;
+    params.sessionId = "should-not-be-registered";
+    params.cwd = "/home/test";
+    EXPECT_THROW(waitForFuture(client.resumeSession(params)), Rpc::RemoteError);
+    EXPECT_EQ(client.sessionIds(), before);
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, ListSessionsSendsParamsAndReturnsSessions)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
