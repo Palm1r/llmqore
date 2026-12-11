@@ -148,8 +148,11 @@ void McpToolBinder::attach(McpClient *client, const QString &name, bool owned, b
 void McpToolBinder::initializeClient(McpClient *client)
 {
     QPointer<McpClient> guard(client);
-    const auto bindingIt = m_bindings.constFind(client);
-    const QString name = bindingIt != m_bindings.cend() ? bindingIt->name : QString();
+    const auto bindingIt = m_bindings.find(client);
+    if (bindingIt == m_bindings.end())
+        return;
+    bindingIt->reconnectPending = true;
+    const QString name = bindingIt->name;
 
     (void)LLMQore::compat(client->connectAndInitialize(kInitializeTimeout))
         .then(this, [guard](const InitializeResult &) {
