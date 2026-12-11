@@ -27,6 +27,21 @@ Both classes live in `<LLMQore/McpHttpTransport.hpp>`, take the same `HttpTransp
 - Once `initialize` returns, the transport keeps a `GET` stream open for messages the server sends on its own. It holds one HTTP connection for the whole session.
 - `HttpTransportConfig::headers` can no longer override `Accept`, `Content-Type`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID` or `Cache-Control`. Such entries are dropped, and the transport logs one warning when it is created. Put credentials in `Authorization` or your own `X-` headers as before.
 
+## Serving MCP over HTTP
+
+`McpHttpServerTransport` now checks the `Origin` of every request with its default configuration. A client that sends no `Origin`, as non-browser clients do, and a page served from `localhost`, `127.0.0.0/8` or `[::1]` work as before. A browser page from any other origin gets 403 where 0.8 accepted it.
+
+Set `allowedOrigins` to the origins your web client is served from; requests must then carry one of them:
+
+```cpp
+LLMQore::Mcp::HttpServerConfig config;
+config.allowedOrigins = {"https://app.example"};
+```
+
+`config.allowAnyOrigin = true` restores the 0.8 behaviour and is meant for development only. Responses no longer carry `Access-Control-Allow-Origin: *`: the header names the allowed origin, and requests without `Origin` get none.
+
+A request whose `MCP-Protocol-Version` is not a revision LLMQore knows is answered with 400.
+
 ## Your own `Rpc::Transport`
 
 `Rpc::Transport` has two new members:

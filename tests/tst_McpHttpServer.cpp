@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -2681,15 +2682,24 @@ TEST_F(McpHttpServerTest, LatestSpecClosesAResumptionStreamOnceItCarriedTheAnswe
 
 namespace {
 
+using RequestHeaders = QList<std::pair<QByteArray, QByteArray>>;
+
+HttpServerConfig loopbackServerConfig()
+{
+    HttpServerConfig cfg;
+    cfg.address = QHostAddress::LocalHost;
+    cfg.port = 0;
+    cfg.path = "/mcp";
+    return cfg;
+}
+
 struct ServerUnderTest
 {
-    McpHttpServerTransport transport{[] {
-        HttpServerConfig cfg;
-        cfg.address = QHostAddress::LocalHost;
-        cfg.port = 0;
-        cfg.path = "/mcp";
-        return cfg;
-    }()};
+    explicit ServerUnderTest(HttpServerConfig config = loopbackServerConfig())
+        : transport(std::move(config))
+    {}
+
+    McpHttpServerTransport transport;
     HttpClient http;
 
     QUrl endpoint() const
@@ -2698,14 +2708,26 @@ struct ServerUnderTest
     }
 
     HttpResponse request(
-        const QByteArray &verb, const QString &session, const QByteArray &body = {})
+        const QByteArray &verb,
+        const QString &session,
+        const QByteArray &body = {},
+        const RequestHeaders &headers = {})
     {
         QNetworkRequest req(endpoint());
         if (!session.isEmpty())
             req.setRawHeader("Mcp-Session-Id", session.toUtf8());
         if (!body.isEmpty())
             req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        for (const auto &header : headers)
+            req.setRawHeader(header.first, header.second);
         return waitForFuture(http.send(req, QByteArrayView(verb), body));
+    }
+
+    HttpResponse notify(const RequestHeaders &headers)
+    {
+        const QByteArray note = compact(
+            QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/x"}});
+        return request("POST", transport.sessionId(), note, headers);
     }
 };
 
@@ -2747,6 +2769,163 @@ TEST_F(McpHttpServerTest, ServerRefusesToDeleteASessionItDoesNotKnow)
     const HttpResponse other = server.request("PUT", session);
     EXPECT_EQ(other.statusCode, 405);
     EXPECT_EQ(other.rawHeader(QByteArrayView("Allow")), QByteArray("POST, DELETE"));
+}
+
+TEST_F(McpHttpServerTest, ServerAcceptsEveryKnownProtocolVersionAndNoHeader)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    ASSERT_TRUE(server.transport.isOpen());
+
+    EXPECT_EQ(server.notify({}).statusCode, 202)
+        << "a request without MCP-Protocol-Version is taken as 2025-03-26";
+    const QStringList versions = knownProtocolVersions();
+    for (const QString &version : versions) {
+        EXPECT_EQ(server.notify({{"MCP-Protocol-Version", version.toUtf8()}}).statusCode, 202)
+            << version.toStdString();
+    }
+}
+
+TEST_F(McpHttpServerTest, ServerRejectsAnUnsupportedProtocolVersion)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    const QString session = server.transport.sessionId();
+    QSignalSpy received(&server.transport, &Rpc::Transport::messageReceived);
+
+    for (const QByteArray &version :
+         {QByteArray("1999-01-01"), QByteArray("2025-13-01"), QByteArray("latest"), QByteArray("")}) {
+        EXPECT_EQ(server.notify({{"MCP-Protocol-Version", version}}).statusCode, 400)
+            << version.toStdString();
+    }
+    EXPECT_EQ(received.size(), 0) << "a rejected request must not reach the session";
+
+    EXPECT_EQ(
+        server.request("DELETE", session, {}, {{"MCP-Protocol-Version", "1999-01-01"}}).statusCode,
+        400);
+    EXPECT_EQ(server.transport.sessionId(), session) << "a rejected DELETE keeps the session";
+}
+
+TEST_F(McpHttpServerTest, ServerRejectsBrowserOriginsOutsideLoopbackByDefault)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    QSignalSpy received(&server.transport, &Rpc::Transport::messageReceived);
+
+    for (const QByteArray &origin :
+         {QByteArray("http://attacker.example"),
+          QByteArray("http://attacker.example:8080"),
+          QByteArray("http://localhost.attacker.example"),
+          QByteArray("http://127.0.0.1.attacker.example"),
+          QByteArray("http://192.168.1.10:3000"),
+          QByteArray("file://localhost"),
+          QByteArray("null"),
+          QByteArray("")}) {
+        EXPECT_EQ(server.notify({{"Origin", origin}}).statusCode, 403) << origin.toStdString();
+    }
+    EXPECT_EQ(received.size(), 0) << "a rejected request must not reach the session";
+
+    const QString session = server.transport.sessionId();
+    EXPECT_EQ(
+        server.request("DELETE", session, {}, {{"Origin", "http://attacker.example"}}).statusCode,
+        403);
+    EXPECT_EQ(server.transport.sessionId(), session);
+}
+
+TEST_F(McpHttpServerTest, ServerAcceptsLoopbackOriginsAndRequestsWithoutOriginByDefault)
+{
+    ServerUnderTest server;
+    server.transport.start();
+
+    const HttpResponse plain = server.notify({});
+    EXPECT_EQ(plain.statusCode, 202);
+    EXPECT_FALSE(plain.hasRawHeader("Access-Control-Allow-Origin"));
+
+    for (const QByteArray &origin :
+         {QByteArray("http://localhost:6274"),
+          QByteArray("http://LOCALHOST:6274"),
+          QByteArray("https://localhost"),
+          QByteArray("http://127.0.0.1:3000"),
+          QByteArray("http://127.0.0.2"),
+          QByteArray("http://[::1]:8080")}) {
+        const HttpResponse answer = server.notify({{"Origin", origin}});
+        EXPECT_EQ(answer.statusCode, 202) << origin.toStdString();
+        EXPECT_EQ(answer.rawHeader("Access-Control-Allow-Origin"), origin) << origin.toStdString();
+        EXPECT_EQ(answer.rawHeader("Vary"), QByteArray("Origin")) << origin.toStdString();
+    }
+}
+
+TEST_F(McpHttpServerTest, ServerNamesTheRequestOriginOnEveryResponseKind)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    QObject::connect(
+        &server.transport,
+        &Rpc::Transport::messageReceived,
+        &server.transport,
+        [&server](const QJsonObject &message) {
+            if (message.contains("id"))
+                server.transport.send(jsonRpcResult(message.value("id").toInt(), "done"));
+        });
+    const RequestHeaders origin{{"Origin", "http://localhost:6274"}};
+
+    const HttpResponse json = server.request(
+        "POST", server.transport.sessionId(), compact(jsonRpcRequest(7, "x")), origin);
+    EXPECT_EQ(json.statusCode, 200);
+    EXPECT_EQ(json.contentType(), QLatin1String("application/json"));
+    EXPECT_EQ(json.rawHeader("Access-Control-Allow-Origin"), QByteArray("http://localhost:6274"));
+
+    server.transport.send(QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/y"}});
+    const HttpResponse queued = server.notify(origin);
+    EXPECT_EQ(queued.statusCode, 200);
+    EXPECT_EQ(queued.contentType(), QLatin1String("text/event-stream"));
+    EXPECT_EQ(queued.rawHeader("Access-Control-Allow-Origin"), QByteArray("http://localhost:6274"));
+
+    server.transport.send(QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/z"}});
+    const HttpResponse streamed = server.request(
+        "POST", server.transport.sessionId(), compact(jsonRpcRequest(8, "x")), origin);
+    EXPECT_EQ(streamed.statusCode, 200);
+    EXPECT_EQ(streamed.contentType(), QLatin1String("text/event-stream"));
+    EXPECT_EQ(streamed.rawHeader("Access-Control-Allow-Origin"), QByteArray("http://localhost:6274"));
+
+    const HttpResponse withoutOrigin
+        = server.request("POST", server.transport.sessionId(), compact(jsonRpcRequest(9, "x")));
+    EXPECT_EQ(withoutOrigin.statusCode, 200);
+    EXPECT_FALSE(withoutOrigin.hasRawHeader("Access-Control-Allow-Origin"))
+        << "no response may allow every origin with *";
+}
+
+TEST_F(McpHttpServerTest, ServerAcceptsOnlyTheConfiguredOrigins)
+{
+    HttpServerConfig config = loopbackServerConfig();
+    config.allowedOrigins = {"https://app.example"};
+    ServerUnderTest server(config);
+    server.transport.start();
+
+    const HttpResponse allowed = server.notify({{"Origin", "https://app.example"}});
+    EXPECT_EQ(allowed.statusCode, 202);
+    EXPECT_EQ(allowed.rawHeader("Access-Control-Allow-Origin"), QByteArray("https://app.example"));
+
+    EXPECT_EQ(server.notify({{"Origin", "http://localhost:6274"}}).statusCode, 403)
+        << "a configured list replaces the loopback default";
+    EXPECT_EQ(server.notify({{"Origin", "https://evil.example"}}).statusCode, 403);
+    EXPECT_EQ(server.notify({}).statusCode, 403);
+}
+
+TEST_F(McpHttpServerTest, ServerAcceptsEveryOriginOnlyWhenTheHostOptsOut)
+{
+    HttpServerConfig config = loopbackServerConfig();
+    config.allowAnyOrigin = true;
+    ServerUnderTest server(config);
+    server.transport.start();
+
+    const HttpResponse foreign = server.notify({{"Origin", "http://attacker.example"}});
+    EXPECT_EQ(foreign.statusCode, 202);
+    EXPECT_EQ(foreign.rawHeader("Access-Control-Allow-Origin"), QByteArray("*"));
+
+    const HttpResponse plain = server.notify({});
+    EXPECT_EQ(plain.statusCode, 202);
+    EXPECT_FALSE(plain.hasRawHeader("Access-Control-Allow-Origin"));
 }
 
 TEST_F(McpHttpServerTest, AbortingARefusedListenStreamDoesNotEmitWarnings)
