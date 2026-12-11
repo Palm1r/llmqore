@@ -35,6 +35,12 @@ independent of any particular UI, IDE, or LLM integration.
   examples, architecture notes, or migration documentation as appropriate.
 - Follow the repository's `.clang-format` and nearby naming and formatting.
   Reuse existing CMake targets and dependencies.
+- Do not add comments to code, tests included, even where nearby code has
+  them. A comment still reads as a fact or an instruction after the code
+  around it has changed, and the next reader, a person or a tool, may act on
+  it. Put the intent into names, types and tests, the rationale into the
+  commit message, and the contract into `docs/`. The license header at the
+  top of a file is the only exception.
 
 ## Build and test
 
