@@ -1377,7 +1377,6 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatReturnsNoEntries)
 TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
 {
     LLMQoreTest::McpPair pair;
-    // StaticResourceProvider fails the future for a URI it does not hold.
     auto *failing = new StaticResourceProvider(pair.server);
     failing->addText("mem://static", "from the static provider");
     auto *owner = new MemoryResourceProvider(pair.server);
@@ -1397,7 +1396,6 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
 TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderWhoseEntriesHaveNoUri)
 {
     LLMQoreTest::McpPair pair;
-    // A 0.8 provider marked a miss with one default-constructed entry.
     auto *legacy = new MemoryResourceProvider(pair.server);
     legacy->addContents("mem://owned", {ResourceContents{}});
     legacy->addContents("mem://ghost", {ResourceContents{}});
