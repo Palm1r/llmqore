@@ -6,6 +6,10 @@ project(LLMQore
     DESCRIPTION "Qt/C++ library for LLM provider integration"
 )
 
+if(PROJECT_IS_TOP_LEVEL AND "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
+
 if(NOT DEFINED QT_VERSION_MAJOR)
     find_package(QT NAMES Qt5 Qt6 REQUIRED COMPONENTS Core Network Concurrent)
 endif()
