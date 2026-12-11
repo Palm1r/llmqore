@@ -64,6 +64,12 @@ struct LLMQORE_EXPORT ContentBlock
 `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`,
 `tool_call_update`, `plan`, `available_commands_update`, `current_mode_update`.
 
+The payload is flat on the wire. A `tool_call` or `tool_call_update` carries
+`toolCallId`, `title` and the other `ToolCall` fields next to `sessionUpdate`, and a
+`plan` carries `entries` there. `toJson()` writes that shape from the `toolCall` and
+`plan` members; `fromJson()` also accepts the fields nested under a `toolCall` or `plan`
+key.
+
 ## Value names
 
 Some `QString` fields hold one of a fixed list of values, for example `ToolCall::status`.

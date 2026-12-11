@@ -449,6 +449,71 @@ TEST(AcpTypes, SessionUpdateToolCallAndPlan)
     EXPECT_EQ(plBack.plan->entries.first().priority, "high");
 }
 
+TEST(AcpTypes, ToolCallUpdatesAreWrittenFlat)
+{
+    SessionUpdate started;
+    started.sessionUpdate = SessionUpdateKind::ToolCall;
+    ToolCall call;
+    call.toolCallId = "call_001";
+    call.title = "Reading configuration file";
+    call.kind = "read";
+    call.status = "pending";
+    started.toolCall = call;
+
+    const QJsonObject wire = started.toJson();
+    EXPECT_EQ(
+        wire,
+        QJsonObject(
+            {{"sessionUpdate", "tool_call"},
+             {"toolCallId", "call_001"},
+             {"title", "Reading configuration file"},
+             {"kind", "read"},
+             {"status", "pending"}}));
+
+    SessionUpdate progressed;
+    progressed.sessionUpdate = SessionUpdateKind::ToolCallUpdate;
+    ToolCall update;
+    update.toolCallId = "call_001";
+    update.status = "in_progress";
+    progressed.toolCall = update;
+    EXPECT_EQ(
+        progressed.toJson(),
+        QJsonObject(
+            {{"sessionUpdate", "tool_call_update"},
+             {"toolCallId", "call_001"},
+             {"status", "in_progress"}}));
+
+    const SessionUpdate back = SessionUpdate::fromJson(wire);
+    ASSERT_TRUE(back.toolCall.has_value());
+    EXPECT_EQ(back.toolCall->title, "Reading configuration file");
+    EXPECT_EQ(back.toolCall->kind, "read");
+}
+
+TEST(AcpTypes, PlanUpdatesAreWrittenFlat)
+{
+    SessionUpdate u;
+    u.sessionUpdate = SessionUpdateKind::Plan;
+    Plan plan;
+    plan.entries.append(PlanEntry{"Check for syntax errors", "high", "pending"});
+    u.plan = plan;
+
+    const QJsonObject wire = u.toJson();
+    EXPECT_EQ(
+        wire,
+        QJsonObject(
+            {{"sessionUpdate", "plan"},
+             {"entries",
+              QJsonArray{QJsonObject{
+                  {"content", "Check for syntax errors"},
+                  {"priority", "high"},
+                  {"status", "pending"}}}}}));
+
+    const SessionUpdate back = SessionUpdate::fromJson(wire);
+    ASSERT_TRUE(back.plan.has_value());
+    ASSERT_EQ(back.plan->entries.size(), 1);
+    EXPECT_EQ(back.plan->entries.first().content, "Check for syntax errors");
+}
+
 TEST(AcpTypes, SessionUpdateUsageRoundTrip)
 {
     SessionUpdate u;

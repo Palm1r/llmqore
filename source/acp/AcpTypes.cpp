@@ -26,6 +26,12 @@ QJsonArray stringListToJson(const QStringList &list)
     return arr;
 }
 
+void insertFields(QJsonObject &target, const QJsonObject &fields)
+{
+    for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
+        target.insert(it.key(), it.value());
+}
+
 template<typename... Ts>
 void registerAll(const std::tuple<Ts...> *)
 {
@@ -629,10 +635,10 @@ QJsonObject SessionUpdate::toJson() const
         sessionUpdate == QLatin1String(SessionUpdateKind::ToolCall)
         || sessionUpdate == QLatin1String(SessionUpdateKind::ToolCallUpdate)) {
         if (toolCall)
-            o.insert("toolCall", toolCall->toJson());
+            insertFields(o, toolCall->toJson());
     } else if (sessionUpdate == QLatin1String(SessionUpdateKind::Plan)) {
         if (plan)
-            o.insert("plan", plan->toJson());
+            insertFields(o, plan->toJson());
     } else if (sessionUpdate == QLatin1String(SessionUpdateKind::AvailableCommandsUpdate)) {
         QJsonArray arr;
         for (const AvailableCommand &c : availableCommands)
