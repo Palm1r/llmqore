@@ -70,7 +70,7 @@ The heaviest capability. `TerminalManager` (the default `AcpTerminalProvider`) o
 
 | Method | Behavior |
 |---|---|
-| `terminal/create` | spawn `command + args` in `cwd`/`env`, return `terminalId`; begin buffering output up to `outputByteLimit` (ring buffer, set `truncated`) |
+| `terminal/create` | spawn `command + args` in `cwd`/`env`, return `terminalId`; begin buffering output up to `outputByteLimit` (ring buffer, set `truncated`). The oldest bytes go first, and the cut moves forward to the next UTF-8 character, so the kept output may be a few bytes short of the limit but never starts inside a character |
 | `terminal/output` | return current `output`, `truncated`, and `exitStatus` (null while running) |
 | `terminal/wait_for_exit` | resolve when the process exits, with `exitCode`/`signal` |
 | `terminal/kill` | terminate the process, keep the handle (output still readable) |

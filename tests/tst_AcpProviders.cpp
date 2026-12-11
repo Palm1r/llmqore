@@ -166,6 +166,53 @@ TEST_F(AcpProvidersTest, TerminalRunsCommandAndReportsExit)
     waitForVoidFuture(tm.releaseTerminal("s", created.terminalId));
 }
 
+TEST_F(AcpProvidersTest, TerminalTruncatesOutputAtACharacterBoundary)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "needs a shell that writes raw UTF-8 bytes";
+#endif
+    TerminalManager tm;
+
+    CreateTerminalParams p;
+    p.sessionId = "s";
+    p.command = "/bin/sh";
+    p.args = QStringList{"-c", "printf 'a\\303\\251\\303\\251'"};
+    p.outputByteLimit = 3;
+
+    const CreateTerminalResult created = waitForFuture(tm.createTerminal(p));
+    waitForFuture(tm.waitForExit("s", created.terminalId));
+
+    const TerminalOutputResult out = waitForFuture(tm.terminalOutput("s", created.terminalId));
+    EXPECT_TRUE(out.truncated);
+    EXPECT_EQ(out.output, QString::fromUtf8("\xC3\xA9"));
+    EXPECT_FALSE(out.output.contains(QChar::ReplacementCharacter));
+
+    waitForVoidFuture(tm.releaseTerminal("s", created.terminalId));
+}
+
+TEST_F(AcpProvidersTest, TerminalKeepsTheTailWhenTheLimitFallsOnABoundary)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "needs a shell that writes raw UTF-8 bytes";
+#endif
+    TerminalManager tm;
+
+    CreateTerminalParams p;
+    p.sessionId = "s";
+    p.command = "/bin/sh";
+    p.args = QStringList{"-c", "printf 'a\\303\\251\\303\\251'"};
+    p.outputByteLimit = 4;
+
+    const CreateTerminalResult created = waitForFuture(tm.createTerminal(p));
+    waitForFuture(tm.waitForExit("s", created.terminalId));
+
+    const TerminalOutputResult out = waitForFuture(tm.terminalOutput("s", created.terminalId));
+    EXPECT_TRUE(out.truncated);
+    EXPECT_EQ(out.output, QString::fromUtf8("\xC3\xA9\xC3\xA9"));
+
+    waitForVoidFuture(tm.releaseTerminal("s", created.terminalId));
+}
+
 TEST_F(AcpProvidersTest, TerminalUnknownIdRejects)
 {
     TerminalManager tm;

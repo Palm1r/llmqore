@@ -28,6 +28,14 @@ struct TerminalManager::Terminal
 
 namespace {
 
+constexpr unsigned char kUtf8ContinuationMask = 0xC0;
+constexpr unsigned char kUtf8ContinuationBits = 0x80;
+
+bool isUtf8Continuation(char byte)
+{
+    return (static_cast<unsigned char>(byte) & kUtf8ContinuationMask) == kUtf8ContinuationBits;
+}
+
 WaitForTerminalExitResult exitResult(std::optional<int> exitCode, const QString &signal)
 {
     WaitForTerminalExitResult r;
@@ -65,7 +73,10 @@ void TerminalManager::appendOutput(Terminal *t, const QByteArray &data)
         return;
     t->output.append(data);
     if (t->byteLimit > 0 && t->output.size() > t->byteLimit) {
-        t->output = t->output.right(static_cast<int>(t->byteLimit));
+        auto start = t->output.size() - static_cast<decltype(t->output.size())>(t->byteLimit);
+        while (start < t->output.size() && isUtf8Continuation(t->output.at(start)))
+            ++start;
+        t->output.remove(0, start);
         t->truncated = true;
     }
 }
