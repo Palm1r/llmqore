@@ -1374,6 +1374,26 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatReturnsNoEntries)
     }
 }
 
+TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
+{
+    LLMQoreTest::McpPair pair;
+    // StaticResourceProvider fails the future for a URI it does not hold.
+    auto *failing = new StaticResourceProvider(pair.server);
+    failing->addText("mem://static", "from the static provider");
+    auto *owner = new MemoryResourceProvider(pair.server);
+    owner->addResource("mem://owned", "from the second provider");
+    pair.server->addResourceProvider(failing);
+    pair.server->addResourceProvider(owner);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://owned"));
+    ASSERT_EQ(contents.size(), 1) << "a failed future from one provider must not end the search";
+    EXPECT_EQ(contents.first().uri, "mem://owned");
+    EXPECT_EQ(contents.first().text, "from the second provider");
+}
+
 TEST_F(McpLoopbackTest, ReadResourceWithEmptyContentsYieldsAnEmptyList)
 {
     LLMQoreTest::McpPair pair;
