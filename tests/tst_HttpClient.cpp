@@ -308,6 +308,10 @@ TEST_F(HttpClientTest, RawHeaderLookupIsCaseInsensitive)
 
 TEST_F(HttpClientTest, TransportErrorOnConnectionRefused)
 {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && defined(Q_OS_MACOS)
+    GTEST_SKIP() << "Qt 5 on macOS reports a refused TCP connection as connected, "
+                    "so QNetworkAccessManager never finishes the request";
+#endif
     // Use a port that almost certainly is not listening. 1 is reserved by
     // convention and connection-refused is reliable on localhost.
     QNetworkRequest req(QUrl("http://127.0.0.1:1/"));
