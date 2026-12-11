@@ -572,6 +572,22 @@ TEST_F(McpLoopbackTest, FullHandshakeListAndCallTool)
     delete clientTransport;
 }
 
+TEST_F(McpLoopbackTest, CallingAnUnknownToolFailsWithInvalidParams)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addTool(new EchoTool(pair.server));
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->callTool("missing", QJsonObject{}));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+}
+
 TEST_F(McpLoopbackTest, AddMcpClientRegistersToolsInToolsManager)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

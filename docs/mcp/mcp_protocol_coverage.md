@@ -161,7 +161,7 @@ when it differs from the id; loading icon binaries into `IconInfo::src` (as a
 | Method / notification | Client | Server | Tests |
 |---|---|---|---|
 | `tools/list` | ✅ `McpClient::listTools`, every page (see Pagination) | ✅ `McpServer` handler | `tst_McpLoopback.FullHandshakeListAndCallTool`, `ListToolsFollowsNextCursorToTheLastPage`, `tst_McpToolBinder.BindsToolsFromEveryPageOfThePaginatedList` |
-| `tools/call` | ✅ `McpClient::callTool` | ✅ | Same + end-to-end via `McpRemoteTool` |
+| `tools/call` | ✅ `McpClient::callTool` | ✅ An unknown tool name is answered with `-32602` (Invalid params) | Same + end-to-end via `McpRemoteTool`, `tst_McpLoopback.CallingAnUnknownToolFailsWithInvalidParams` |
 | `notifications/tools/list_changed` | ✅ Client emits `toolsChanged` signal | ✅ Server emits on `addTool`/`removeTool` | `tst_McpLoopback.ToolsChangedNotificationRefreshesBinding` |
 | Server declares `tools.listChanged: true` capability | — | ✅ Unconditional | — |
 | Tool `name`, `description`, `inputSchema` | ✅ `ToolInfo` struct | ✅ | tst_McpTypes round-trip |

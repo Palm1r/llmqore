@@ -41,6 +41,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 
 ### Fixed
 
+- `McpServer` answers `tools/call` for an unknown tool with `-32602` (Invalid params) instead of `-32601`, which says that the method itself is missing.
 - `McpClient::listTools()`, `listResources()`, `listResourceTemplates()` and `listPrompts()` follow `nextCursor` and return the items of every page, so `McpToolBinder` registers all the tools of a server that paginates `tools/list` instead of the first page only. A listing fails with `Rpc::ProtocolError` when the server repeats a cursor or still has more pages after 1000.
 - Protocol headers (`Accept`, `Content-Type`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`, `Cache-Control`) can no longer be overridden from `HttpTransportConfig::headers`; such entries are dropped with one warning.
 - `McpHttpServerTransport` checks `Origin` with its default configuration, so a web page can no longer reach a local server through DNS rebinding, and it answers 400 to an unsupported `MCP-Protocol-Version`.
