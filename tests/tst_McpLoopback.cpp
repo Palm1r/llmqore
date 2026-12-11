@@ -1394,6 +1394,63 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
     EXPECT_EQ(contents.first().text, "from the second provider");
 }
 
+TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderWhoseEntriesHaveNoUri)
+{
+    LLMQoreTest::McpPair pair;
+    // A 0.8 provider marked a miss with one default-constructed entry.
+    auto *legacy = new MemoryResourceProvider(pair.server);
+    legacy->addContents("mem://owned", {ResourceContents{}});
+    legacy->addContents("mem://ghost", {ResourceContents{}});
+    auto *owner = new MemoryResourceProvider(pair.server);
+    owner->addResource("mem://owned", "from the second provider");
+    pair.server->addResourceProvider(legacy);
+    pair.server->addResourceProvider(owner);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://owned"));
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().uri, "mem://owned")
+        << "an entry without a uri must not end the search";
+    EXPECT_EQ(contents.first().text, "from the second provider");
+
+    try {
+        waitForFuture(pair.client->readResource("mem://ghost"));
+        FAIL() << "Expected Rpc::RemoteError: no provider has an entry with a uri";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("mem://ghost"));
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+}
+
+TEST_F(McpLoopbackTest, ReadResourceDropsEntriesWithoutAUri)
+{
+    LLMQoreTest::McpPair pair;
+    auto *provider = new MemoryResourceProvider(pair.server);
+
+    ResourceContents first;
+    first.uri = "mem://dir/a.txt";
+    first.text = "a";
+    ResourceContents orphan;
+    orphan.text = "no uri";
+    ResourceContents last;
+    last.uri = "mem://dir/b.txt";
+    last.text = "b";
+    provider->addContents("mem://dir", {first, orphan, last});
+    pair.server->addResourceProvider(provider);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents = waitForFuture(pair.client->readResource("mem://dir"));
+    ASSERT_EQ(contents.size(), 2) << "an entry without a uri must not reach the wire";
+    EXPECT_EQ(contents.at(0).uri, "mem://dir/a.txt");
+    EXPECT_EQ(contents.at(0).text, "a");
+    EXPECT_EQ(contents.at(1).uri, "mem://dir/b.txt");
+    EXPECT_EQ(contents.at(1).text, "b");
+}
+
 TEST_F(McpLoopbackTest, ReadResourceWithEmptyContentsYieldsAnEmptyList)
 {
     LLMQoreTest::McpPair pair;

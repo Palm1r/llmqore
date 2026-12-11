@@ -282,11 +282,15 @@ void McpServer::installHandlers()
                 m_resourceProviders,
                 [uri](BaseResourceProvider *p) { return p->readResource(uri); },
                 [](const QList<ResourceContents> &contents) -> std::optional<QJsonValue> {
-                    if (contents.isEmpty())
-                        return std::nullopt;
+                    // The protocol requires a uri in every entry, and a 0.8
+                    // provider marked a miss with an entry that had none.
                     QJsonArray arr;
-                    for (const ResourceContents &c : contents)
-                        arr.append(c.toJson());
+                    for (const ResourceContents &c : contents) {
+                        if (!c.uri.isEmpty())
+                            arr.append(c.toJson());
+                    }
+                    if (arr.isEmpty())
+                        return std::nullopt;
                     return QJsonValue(QJsonObject{{"contents", arr}});
                 },
                 QString("Resource not found: %1").arg(uri));

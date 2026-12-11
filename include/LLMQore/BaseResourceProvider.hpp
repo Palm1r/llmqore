@@ -23,7 +23,8 @@ public:
     virtual QFuture<QList<ResourceInfo>> listResources() = 0;
     // Every entry the URI resolves to, in order. A provider the URI does not
     // belong to fails the future or returns an empty list; the server then
-    // asks the next one.
+    // asks the next one. Every entry needs a uri: the server drops one
+    // without it.
     virtual QFuture<QList<ResourceContents>> readResource(const QString &uri) = 0;
 
     virtual QFuture<QList<ResourceTemplate>> listResourceTemplates();

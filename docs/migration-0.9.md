@@ -58,7 +58,9 @@ client->readResource(uri).then(this, [](const QList<Mcp::ResourceContents> &cont
 
 On the client, an empty `contents` array is now an empty list. It used to come back as one default-constructed `ResourceContents`, which looked like an empty resource.
 
-A provider returns every entry the URI resolves to, in order. For a URI that is not its own it fails the future or returns an empty list, where 0.8 looked for an empty `uri`, and `McpServer` asks the next provider.
+A provider returns every entry the URI resolves to, in order. For a URI that is not its own it fails the future or returns an empty list, and `McpServer` asks the next provider.
+
+Every entry needs a `uri`, as the protocol requires. `McpServer` drops an entry without one, and a provider none of whose entries has a `uri` counts as a miss. A provider ported from 0.8 that still answers a foreign URI with one default-constructed `ResourceContents` is therefore skipped, as before.
 
 ## Mistral
 
