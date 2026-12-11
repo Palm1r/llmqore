@@ -112,4 +112,19 @@ void ProtocolPeer::warnOnUnknownVersion(
                .arg(negotiated, known.join(QLatin1String(", ")));
 }
 
+void ProtocolPeer::requireKnownVersion(const QString &negotiated, const QStringList &known)
+{
+    if (known.contains(negotiated))
+        return;
+
+    const QString message = QString("Unsupported protocol version from peer: %1 (supported: %2)")
+                                .arg(negotiated, known.join(QLatin1String(", ")));
+    const QPointer<ProtocolPeer> alive(this);
+    m_initialized = false;
+    close();
+    if (alive)
+        emit errorOccurred(message);
+    throw ProtocolError(message);
+}
+
 } // namespace LLMQore::Rpc

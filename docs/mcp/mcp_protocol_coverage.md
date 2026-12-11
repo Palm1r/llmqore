@@ -66,7 +66,7 @@ Accepted during negotiation: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-
 |---|---|---|---|
 | `initialize` request | ✅ `McpClient::connectAndInitialize` | ✅ `McpServer` handler | `tst_McpLoopback.FullHandshakeListAndCallTool`, manual probe against Qt Creator |
 | `notifications/initialized` | ✅ emitted after init response | ✅ accepted no-op | Loopback |
-| Protocol version negotiation | ✅ | ✅ `McpServer.cpp` — list-based negotiation across all four known revisions | Manual probe |
+| Protocol version negotiation | ✅ A version outside `knownProtocolVersions()` in the server's answer fails `connectAndInitialize()` with `Rpc::ProtocolError`, reports it on `errorOccurred` and closes the transport, without sending `notifications/initialized` | ✅ `McpServer.cpp` — list-based negotiation across all four known revisions | `tst_McpLoopback.AnUnsupportedVersionFromTheServerFailsInitializeAndCloses`, manual probe |
 | Shutdown | n/a | n/a | MCP does not define an explicit `shutdown` RPC — sessions end by closing the transport. We do that in `McpClient::shutdown()` and `McpServer::stop()`. |
 
 ### Authorization
