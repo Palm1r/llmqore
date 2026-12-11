@@ -246,8 +246,8 @@ so a broken completer never crashes the calling client's UI.
 
 | Feature | Status |
 |---|---|
-| `logging/setLevel` request (client → server) | ✅ Handler in `McpServer` stores the level in `McpServer::currentLogLevel()` and emits `logLevelChanged(level)` signal. Default: `"info"`. |
-| `notifications/message` (server → client) | ✅ `McpServer::sendLogMessage(level, logger, data, message)` emits the notification; `McpClient::logMessage(level, logger, data, message)` signal fires on the client side. |
+| `logging/setLevel` request (client → server) | ✅ Handler in `McpServer` stores the level in `McpServer::currentLogLevel()` and emits `logLevelChanged(level)` signal. Default: `"info"`. A level outside the eight syslog levels is answered with `-32602` and leaves the current one in place. |
+| `notifications/message` (server → client) | ✅ `McpServer::sendLogMessage(level, logger, data, message)` emits the notification when `level` is at or above `currentLogLevel()` in syslog order (debug < info < notice < warning < error < critical < alert < emergency) and drops it otherwise; a level outside that list is sent unfiltered. `McpClient::logMessage(level, logger, data, message)` signal fires on the client side. |
 | `logging` capability advertised during `initialize` | ✅ Controlled by `McpServerConfig::advertiseLogging` (default true). |
 | Standard log levels (debug/info/notice/warning/error/critical/alert/emergency) | ✅ Constants in `LLMQore::Mcp::LogLevel` namespace. |
 | Tests | ✅ `tst_McpLoopback.SetLogLevelIsRecordedOnServer`, `LogMessageNotificationFromServerToClient` |
