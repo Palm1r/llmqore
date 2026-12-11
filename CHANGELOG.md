@@ -46,5 +46,4 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `McpHttpServerTransport` checks `Origin` with its default configuration, so a web page can no longer reach a local server through DNS rebinding, and it answers 400 to an unsupported `MCP-Protocol-Version`.
 - `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
 - The 2024-11-05 transport survives a handler that stops, restarts or deletes it from inside one of its signals.
-- `Rpc::StdioClientTransport::start()` launches the program again after the previous child exited on its own or failed to start, so `McpToolBinder` and mcp-bridge bring a crashed stdio server back instead of failing every retry with "Transport is not open".
 - Debug builds assert that a provider handed to `McpClient` or `McpServer` lives on its thread.
