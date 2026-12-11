@@ -42,6 +42,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 ### Fixed
 
 - `McpClient::listTools()`, `listResources()`, `listResourceTemplates()` and `listPrompts()` follow `nextCursor` and return the items of every page, so `McpToolBinder` registers all the tools of a server that paginates `tools/list` instead of the first page only. A listing fails with `Rpc::ProtocolError` when the server repeats a cursor or still has more pages after 1000.
+- The installed `LLMQoreConfig.cmake` finds Qt Concurrent as well, so a project that links the static library no longer fails to configure with "the link interface of target LLMQore::LLMQore contains Qt6::Concurrent but the target was not found".
 - Protocol headers (`Accept`, `Content-Type`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`, `Cache-Control`) can no longer be overridden from `HttpTransportConfig::headers`; such entries are dropped with one warning.
 - `McpHttpServerTransport` checks `Origin` with its default configuration, so a web page can no longer reach a local server through DNS rebinding, and it answers 400 to an unsupported `MCP-Protocol-Version`.
 - `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
