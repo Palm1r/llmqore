@@ -39,7 +39,7 @@ public:
     [[nodiscard]] bool isEmpty() const;
 
     QFuture<QList<ResourceInfo>> listResources() override;
-    QFuture<ResourceContents> readResource(const QString &uri) override;
+    QFuture<QList<ResourceContents>> readResource(const QString &uri) override;
 
 private:
     struct Entry

@@ -34,6 +34,34 @@ Both classes live in `<LLMQore/McpHttpTransport.hpp>`, take the same `HttpTransp
 - `sendFailed(message, reason)` — emit it when a request you were handed can never be answered (the connection refused it, the HTTP request failed). `JsonRpcSession` fails that request at once instead of waiting for its timeout.
 - `virtual void abandon(const QString &requestId)` — the session calls it when it stops waiting for a request, after a cancel or a timeout. The default does nothing. Override it if each request holds a resource of its own, such as a connection, and release that resource without emitting `sendFailed`.
 
+## Reading MCP resources
+
+`resources/read` answers with an array, and one URI may resolve to several entries: the files of a directory, or a text part next to a binary one. 0.8 kept the first entry and dropped the rest without notice; 0.9 hands over all of them, on both sides of the wire.
+
+| 0.8 | 0.9 |
+|---|---|
+| `QFuture<ResourceContents> McpClient::readResource(uri)` | `QFuture<QList<ResourceContents>> McpClient::readResource(uri)` |
+| `QFuture<ResourceContents> BaseResourceProvider::readResource(uri)` | `QFuture<QList<ResourceContents>> BaseResourceProvider::readResource(uri)` |
+
+```cpp
+// 0.8
+client->readResource(uri).then(this, [](const Mcp::ResourceContents &contents) {
+    show(contents.text);
+});
+
+// 0.9
+client->readResource(uri).then(this, [](const QList<Mcp::ResourceContents> &contents) {
+    for (const Mcp::ResourceContents &entry : contents)
+        show(entry.text);
+});
+```
+
+On the client, an empty `contents` array is now an empty list. It used to come back as one default-constructed `ResourceContents`, which looked like an empty resource.
+
+A provider returns every entry the URI resolves to, in order. For a URI that is not its own it fails the future or returns an empty list, and `McpServer` asks the next provider.
+
+Every entry needs a `uri`, as the protocol requires. `McpServer` drops an entry without one, and a provider none of whose entries has a `uri` counts as a miss. A provider ported from 0.8 that still answers a foreign URI with one default-constructed `ResourceContents` is therefore skipped, as before.
+
 ## Mistral
 
 `MistralClient` is removed. Mistral speaks the OpenAI chat API, so use `OpenAIClient` with the Mistral profile:

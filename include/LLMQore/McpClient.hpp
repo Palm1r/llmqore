@@ -64,7 +64,7 @@ public:
 
     QFuture<QList<ResourceInfo>> listResources();
     QFuture<QList<ResourceTemplate>> listResourceTemplates();
-    QFuture<ResourceContents> readResource(const QString &uri);
+    QFuture<QList<ResourceContents>> readResource(const QString &uri);
     QFuture<void> subscribeResource(const QString &uri);
     QFuture<void> unsubscribeResource(const QString &uri);
 

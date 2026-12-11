@@ -21,7 +21,7 @@ public:
     ~BaseResourceProvider() override = default;
 
     virtual QFuture<QList<ResourceInfo>> listResources() = 0;
-    virtual QFuture<ResourceContents> readResource(const QString &uri) = 0;
+    virtual QFuture<QList<ResourceContents>> readResource(const QString &uri) = 0;
 
     virtual QFuture<QList<ResourceTemplate>> listResourceTemplates();
 

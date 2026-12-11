@@ -304,15 +304,15 @@ QFuture<QList<ResourceTemplate>> McpClient::listResourceTemplates()
         });
 }
 
-QFuture<ResourceContents> McpClient::readResource(const QString &uri)
+QFuture<QList<ResourceContents>> McpClient::readResource(const QString &uri)
 {
     return LLMQore::compat(sendInitialized(QLatin1String(Method::ResourcesRead), QJsonObject{{"uri", uri}}))
         .then(this, [](const QJsonValue &result) {
-            const QJsonObject obj = result.toObject();
-            const QJsonArray contents = obj.value("contents").toArray();
-            if (contents.isEmpty())
-                return ResourceContents{};
-            return ResourceContents::fromJson(contents.first().toObject());
+            QList<ResourceContents> contents;
+            const QJsonArray arr = result.toObject().value("contents").toArray();
+            for (const QJsonValue &item : arr)
+                contents.append(ResourceContents::fromJson(item.toObject()));
+            return contents;
         });
 }
 

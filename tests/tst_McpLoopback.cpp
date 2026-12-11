@@ -22,6 +22,7 @@
 #include <LLMQore/BaseResourceProvider.hpp>
 #include <LLMQore/BaseRootsProvider.hpp>
 #include <LLMQore/BaseTool.hpp>
+#include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/McpClient.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 #include <LLMQore/RpcPipeTransport.hpp>
@@ -80,6 +81,11 @@ public:
         m_resources.insert(uri, text);
     }
 
+    void addContents(const QString &uri, const QList<ResourceContents> &contents)
+    {
+        m_contents.insert(uri, contents);
+    }
+
     void addTemplate(const QString &uriTemplate, const QString &name)
     {
         ResourceTemplate t;
@@ -115,19 +121,19 @@ public:
         return promise->future();
     }
 
-    QFuture<ResourceContents> readResource(const QString &uri) override
+    QFuture<QList<ResourceContents>> readResource(const QString &uri) override
     {
-        auto promise = std::make_shared<QPromise<ResourceContents>>();
+        auto promise = std::make_shared<QPromise<QList<ResourceContents>>>();
         promise->start();
+        QList<ResourceContents> contents = m_contents.value(uri);
         if (m_resources.contains(uri)) {
             ResourceContents c;
             c.uri = uri;
             c.mimeType = "text/plain";
             c.text = m_resources.value(uri);
-            promise->addResult(c);
-        } else {
-            promise->addResult(ResourceContents{});
+            contents.append(c);
         }
+        promise->addResult(contents);
         promise->finish();
         return promise->future();
     }
@@ -175,6 +181,7 @@ public:
 
 private:
     QHash<QString, QString> m_resources;
+    QHash<QString, QList<ResourceContents>> m_contents;
     QHash<QString, QStringList> m_completions;
     QList<ResourceTemplate> m_templates;
     QSet<QString> m_subscribed;
@@ -1030,8 +1037,10 @@ TEST_F(McpLoopbackTest, ResourcesListAndRead)
     ASSERT_EQ(resources.size(), 1);
     EXPECT_EQ(resources.first().uri, "mem://greeting");
 
-    const auto contents = waitForFuture(client.readResource("mem://greeting"));
-    EXPECT_EQ(contents.text, "hello world");
+    const QList<ResourceContents> contents = waitForFuture(client.readResource("mem://greeting"));
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().uri, "mem://greeting");
+    EXPECT_EQ(contents.first().text, "hello world");
 
     delete serverTransport;
     delete clientTransport;
@@ -1306,4 +1315,152 @@ TEST_F(McpLoopbackTest, SubscriptionIsNotAdvertisedWhenNoProviderSupportsIt)
     const InitializeResult init = pair.initialize();
     ASSERT_TRUE(init.capabilities.resources.has_value());
     EXPECT_FALSE(init.capabilities.resources->subscribe);
+}
+
+TEST_F(McpLoopbackTest, ReadResourceReturnsEveryEntryOfContents)
+{
+    LLMQoreTest::McpPair pair;
+    auto *provider = new MemoryResourceProvider(pair.server);
+
+    ResourceContents readme;
+    readme.uri = "mem://dir/readme.txt";
+    readme.mimeType = "text/plain";
+    readme.text = "read me";
+    ResourceContents logo;
+    logo.uri = "mem://dir/logo.png";
+    logo.mimeType = "image/png";
+    logo.blob = QByteArray("\x89PNG", 4);
+    provider->addContents("mem://dir", {readme, logo});
+    pair.server->addResourceProvider(provider);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents = waitForFuture(pair.client->readResource("mem://dir"));
+    ASSERT_EQ(contents.size(), 2) << "every entry of contents must reach the caller";
+    EXPECT_EQ(contents.at(0).uri, "mem://dir/readme.txt");
+    EXPECT_EQ(contents.at(0).mimeType, "text/plain");
+    EXPECT_EQ(contents.at(0).text, "read me");
+    EXPECT_TRUE(contents.at(0).blob.isEmpty());
+    EXPECT_EQ(contents.at(1).uri, "mem://dir/logo.png");
+    EXPECT_EQ(contents.at(1).mimeType, "image/png");
+    EXPECT_EQ(contents.at(1).blob, QByteArray("\x89PNG", 4));
+    EXPECT_TRUE(contents.at(1).text.isEmpty());
+}
+
+TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatReturnsNoEntries)
+{
+    LLMQoreTest::McpPair pair;
+    auto *first = new MemoryResourceProvider(pair.server);
+    first->addResource("mem://first", "one");
+    auto *second = new MemoryResourceProvider(pair.server);
+    second->addResource("mem://second", "two");
+    pair.server->addResourceProvider(first);
+    pair.server->addResourceProvider(second);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://second"));
+    ASSERT_EQ(contents.size(), 1) << "an empty list from one provider must not end the search";
+    EXPECT_EQ(contents.first().text, "two");
+
+    try {
+        waitForFuture(pair.client->readResource("mem://missing"));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("mem://missing"));
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+}
+
+TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
+{
+    LLMQoreTest::McpPair pair;
+    auto *failing = new StaticResourceProvider(pair.server);
+    failing->addText("mem://static", "from the static provider");
+    auto *owner = new MemoryResourceProvider(pair.server);
+    owner->addResource("mem://owned", "from the second provider");
+    pair.server->addResourceProvider(failing);
+    pair.server->addResourceProvider(owner);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://owned"));
+    ASSERT_EQ(contents.size(), 1) << "a failed future from one provider must not end the search";
+    EXPECT_EQ(contents.first().uri, "mem://owned");
+    EXPECT_EQ(contents.first().text, "from the second provider");
+}
+
+TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderWhoseEntriesHaveNoUri)
+{
+    LLMQoreTest::McpPair pair;
+    auto *legacy = new MemoryResourceProvider(pair.server);
+    legacy->addContents("mem://owned", {ResourceContents{}});
+    legacy->addContents("mem://ghost", {ResourceContents{}});
+    auto *owner = new MemoryResourceProvider(pair.server);
+    owner->addResource("mem://owned", "from the second provider");
+    pair.server->addResourceProvider(legacy);
+    pair.server->addResourceProvider(owner);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://owned"));
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().uri, "mem://owned")
+        << "an entry without a uri must not end the search";
+    EXPECT_EQ(contents.first().text, "from the second provider");
+
+    try {
+        waitForFuture(pair.client->readResource("mem://ghost"));
+        FAIL() << "Expected Rpc::RemoteError: no provider has an entry with a uri";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("mem://ghost"));
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+}
+
+TEST_F(McpLoopbackTest, ReadResourceDropsEntriesWithoutAUri)
+{
+    LLMQoreTest::McpPair pair;
+    auto *provider = new MemoryResourceProvider(pair.server);
+
+    ResourceContents first;
+    first.uri = "mem://dir/a.txt";
+    first.text = "a";
+    ResourceContents orphan;
+    orphan.text = "no uri";
+    ResourceContents last;
+    last.uri = "mem://dir/b.txt";
+    last.text = "b";
+    provider->addContents("mem://dir", {first, orphan, last});
+    pair.server->addResourceProvider(provider);
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents = waitForFuture(pair.client->readResource("mem://dir"));
+    ASSERT_EQ(contents.size(), 2) << "an entry without a uri must not reach the wire";
+    EXPECT_EQ(contents.at(0).uri, "mem://dir/a.txt");
+    EXPECT_EQ(contents.at(0).text, "a");
+    EXPECT_EQ(contents.at(1).uri, "mem://dir/b.txt");
+    EXPECT_EQ(contents.at(1).text, "b");
+}
+
+TEST_F(McpLoopbackTest, ReadResourceWithEmptyContentsYieldsAnEmptyList)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->session()->setRequestHandler(
+        QLatin1String(Method::ResourcesRead), [](const QJsonObject &) {
+            return LLMQore::readyFuture<QJsonValue>(QJsonObject{{"contents", QJsonArray{}}});
+        });
+
+    pair.initialize();
+
+    const QList<ResourceContents> contents
+        = waitForFuture(pair.client->readResource("mem://empty"));
+    EXPECT_TRUE(contents.isEmpty())
+        << "no entries must not turn into one default-constructed entry";
 }
