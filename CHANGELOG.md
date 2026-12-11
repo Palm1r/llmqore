@@ -38,7 +38,6 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `ProviderProfile` and a `*Profile()` function for every bundled client.
 - `Acp::ContentBlockType`, `ToolCallStatus`, `ToolKind`, `ToolCallContentType`, `PlanEntryStatus`, `PlanEntryPriority`, `SessionConfigOptionType` and `ErrorCode` name ACP's values and its two error codes.
 - `AcpClient::listSessions()`, `resumeSession()`, `closeSession()` and `deleteSession()` for ACP's `session/list`, `session/resume`, `session/close` and `session/delete`.
-- `AcpClient::sessionRoots()` returns the root set of a session, its `cwd` plus `additionalDirectories`. `DefaultFileSystemProvider` and `TerminalManager` refuse paths and working directories outside it once `setSessionRootsLookup()` is set, and `Acp::isInsideSessionRoots()` makes the same check for other providers.
 
 ### Fixed
 
@@ -48,6 +47,3 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
 - The 2024-11-05 transport survives a handler that stops, restarts or deletes it from inside one of its signals.
 - Debug builds assert that a provider handed to `McpClient` or `McpServer` lives on its thread.
-- `DefaultFileSystemProvider` answers `fs/read_text_file` for a file that does not exist with `-32002` (Resource not found), and `TerminalManager` answers every `terminal/*` call that names an unknown or released terminal the same way, instead of `-32602`. `terminal/kill` and `terminal/release` no longer succeed for such a terminal.
-- `TerminalManager` cuts output over `outputByteLimit` at a UTF-8 character boundary, so `terminal/output` no longer starts with a replacement character.
-- `Acp::SessionUpdate::toJson()` writes `tool_call`, `tool_call_update` and `plan` updates flat, as ACP sends them, instead of nesting the fields under `toolCall` or `plan`.
