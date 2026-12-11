@@ -13,6 +13,8 @@
 #include <QtConcurrent/QtConcurrent>
 
 #include <LLMQore/BaseTool.hpp>
+#include <LLMQore/FutureUtils.hpp>
+#include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/McpClient.hpp>
 #include <LLMQore/McpServer.hpp>
 #include <LLMQore/McpToolBinder.hpp>
@@ -315,6 +317,35 @@ TEST_F(McpToolBinderTest, BindsAServerWithoutToolsWithoutListingThem)
     ASSERT_TRUE(waitForSignal(synced, 2, std::chrono::seconds(10)));
     EXPECT_EQ(upstream.toolListings, 0)
         << "a failed listing would count as a failed initialize and be retried forever";
+}
+
+TEST_F(McpToolBinderTest, BindsToolsFromEveryPageOfThePaginatedList)
+{
+    Loopback loop("upstream");
+    loop.server->session()
+        ->setRequestHandler(QLatin1String(Method::ToolsList), [](const QJsonObject &params) {
+            const auto tool = [](const QString &name) {
+                return QJsonObject{{"name", name}, {"inputSchema", QJsonObject{{"type", "object"}}}};
+            };
+            if (params.value("cursor").toString() == QLatin1String("second-page"))
+                return LLMQore::readyFuture<QJsonValue>(
+                    QJsonObject{{"tools", QJsonArray{tool("write_file")}}});
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"tools", QJsonArray{tool("read_file")}}, {"nextCursor", "second-page"}});
+        });
+    loop.initialize();
+
+    ToolRegistry registry;
+    McpToolBinder binder(&registry);
+    QSignalSpy synced(&binder, &McpToolBinder::toolsSynced);
+
+    binder.addClient(loop.client, "srv");
+    ASSERT_TRUE(waitForSignal(synced, 1));
+
+    EXPECT_EQ(synced.first().at(1).toInt(), 2);
+    EXPECT_NE(registry.tool("srv_read_file"), nullptr);
+    EXPECT_NE(registry.tool("srv_write_file"), nullptr)
+        << "a tool on the second page of tools/list never reached the registry";
 }
 
 TEST_F(McpToolBinderTest, ToolsManagerRelaysToolsSyncedAndTheServerName)

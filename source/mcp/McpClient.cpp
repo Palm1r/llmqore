@@ -15,10 +15,83 @@
 
 #include <QJsonArray>
 #include <QPromise>
+#include <QSet>
+
+#include <functional>
+#include <memory>
 
 #include "core/ThreadAffinity.hpp"
 
 namespace LLMQore::Mcp {
+
+namespace {
+
+constexpr int kMaxListPages = 1000;
+
+using PageRequest = std::function<QFuture<QJsonValue>(const QJsonObject &params)>;
+
+template<typename Item>
+struct PagedListing
+{
+    QObject *context = nullptr;
+    PageRequest requestPage;
+    QString method;
+    QString itemsKey;
+    QList<Item> items;
+    QSet<QString> sentCursors;
+    int pages = 0;
+};
+
+template<typename Item>
+QFuture<QList<Item>> requestPagesFrom(
+    const std::shared_ptr<PagedListing<Item>> &listing, const QString &cursor)
+{
+    QJsonObject params;
+    if (!cursor.isEmpty())
+        params.insert("cursor", cursor);
+
+    return LLMQore::compat(listing->requestPage(params))
+        .then(
+            listing->context,
+            [listing](const QJsonValue &result) -> QFuture<QList<Item>> {
+                const QJsonObject page = result.toObject();
+                const QJsonArray pageItems = page.value(listing->itemsKey).toArray();
+                for (const QJsonValue &item : pageItems)
+                    listing->items.append(Item::fromJson(item.toObject()));
+                ++listing->pages;
+
+                const QString nextCursor = page.value("nextCursor").toString();
+                if (nextCursor.isEmpty())
+                    return LLMQore::readyFuture(listing->items);
+                if (listing->sentCursors.contains(nextCursor)) {
+                    throw Rpc::ProtocolError(
+                        QStringLiteral("%1: the server sent a cursor it had already sent")
+                            .arg(listing->method));
+                }
+                if (listing->pages >= kMaxListPages) {
+                    throw Rpc::ProtocolError(QStringLiteral("%1: still more pages after %2")
+                                                 .arg(listing->method)
+                                                 .arg(kMaxListPages));
+                }
+                listing->sentCursors.insert(nextCursor);
+                return requestPagesFrom(listing, nextCursor);
+            })
+        .unwrap();
+}
+
+template<typename Item>
+QFuture<QList<Item>> requestEveryPage(
+    QObject *context, const QString &method, const QString &itemsKey, PageRequest requestPage)
+{
+    auto listing = std::make_shared<PagedListing<Item>>();
+    listing->context = context;
+    listing->requestPage = std::move(requestPage);
+    listing->method = method;
+    listing->itemsKey = itemsKey;
+    return requestPagesFrom(listing, QString());
+}
+
+} // namespace
 
 McpClient::McpClient(Rpc::Transport *transport, Implementation clientInfo, QObject *parent)
     : QObject(parent)
@@ -222,15 +295,15 @@ QFuture<void> McpClient::setLogLevel(const QString &level)
 
 QFuture<QList<ToolInfo>> McpClient::listTools()
 {
-    return LLMQore::compat(sendInitialized(QLatin1String(Method::ToolsList)))
-        .then(this, [this](const QJsonValue &result) {
-            QList<ToolInfo> tools;
-            const QJsonArray arr = result.toObject().value("tools").toArray();
-            for (const QJsonValue &item : arr)
-                tools.append(ToolInfo::fromJson(item.toObject()));
-            m_cachedTools = tools;
-            return tools;
+    const QString method = QLatin1String(Method::ToolsList);
+    const QFuture<QList<ToolInfo>> everyPage = requestEveryPage<ToolInfo>(
+        this, method, QStringLiteral("tools"), [this, method](const QJsonObject &params) {
+            return sendInitialized(method, params);
         });
+    return LLMQore::compat(everyPage).then(this, [this](const QList<ToolInfo> &tools) {
+        m_cachedTools = tools;
+        return tools;
+    });
 }
 
 QFuture<LLMQore::ToolResult> McpClient::callTool(
@@ -282,26 +355,21 @@ void McpClient::cancel(const QString &requestId, const QString &reason)
 
 QFuture<QList<ResourceInfo>> McpClient::listResources()
 {
-    return LLMQore::compat(sendInitialized(QLatin1String(Method::ResourcesList)))
-        .then(this, [](const QJsonValue &result) {
-            QList<ResourceInfo> resources;
-            const QJsonArray arr = result.toObject().value("resources").toArray();
-            for (const QJsonValue &item : arr)
-                resources.append(ResourceInfo::fromJson(item.toObject()));
-            return resources;
+    const QString method = QLatin1String(Method::ResourcesList);
+    return requestEveryPage<ResourceInfo>(
+        this, method, QStringLiteral("resources"), [this, method](const QJsonObject &params) {
+            return sendInitialized(method, params);
         });
 }
 
 QFuture<QList<ResourceTemplate>> McpClient::listResourceTemplates()
 {
-    return LLMQore::compat(sendInitialized(QLatin1String(Method::ResourcesTemplatesList)))
-        .then(this, [](const QJsonValue &result) {
-            QList<ResourceTemplate> templates;
-            const QJsonArray arr = result.toObject().value("resourceTemplates").toArray();
-            for (const QJsonValue &item : arr)
-                templates.append(ResourceTemplate::fromJson(item.toObject()));
-            return templates;
-        });
+    const QString method = QLatin1String(Method::ResourcesTemplatesList);
+    return requestEveryPage<ResourceTemplate>(
+        this,
+        method,
+        QStringLiteral("resourceTemplates"),
+        [this, method](const QJsonObject &params) { return sendInitialized(method, params); });
 }
 
 QFuture<QList<ResourceContents>> McpClient::readResource(const QString &uri)
@@ -330,13 +398,10 @@ QFuture<void> McpClient::unsubscribeResource(const QString &uri)
 
 QFuture<QList<PromptInfo>> McpClient::listPrompts()
 {
-    return LLMQore::compat(sendInitialized(QLatin1String(Method::PromptsList)))
-        .then(this, [](const QJsonValue &result) {
-            QList<PromptInfo> prompts;
-            const QJsonArray arr = result.toObject().value("prompts").toArray();
-            for (const QJsonValue &item : arr)
-                prompts.append(PromptInfo::fromJson(item.toObject()));
-            return prompts;
+    const QString method = QLatin1String(Method::PromptsList);
+    return requestEveryPage<PromptInfo>(
+        this, method, QStringLiteral("prompts"), [this, method](const QJsonObject &params) {
+            return sendInitialized(method, params);
         });
 }
 

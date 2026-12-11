@@ -470,6 +470,53 @@ private:
     Mcp::McpServer *m_server;
 };
 
+QString pageCursor(int index)
+{
+    return QStringLiteral("opaque-%1").arg(index);
+}
+
+void servePages(
+    Rpc::JsonRpcSession *session,
+    const QString &method,
+    const QString &itemsKey,
+    const QList<QJsonArray> &pages,
+    QList<QJsonObject> *receivedParams)
+{
+    session->setRequestHandler(method, [itemsKey, pages, receivedParams](const QJsonObject &params) {
+        receivedParams->append(params);
+        int index = 0;
+        if (params.contains("cursor")) {
+            index = -1;
+            for (int i = 1; i < pages.size(); ++i) {
+                if (params.value("cursor").toString() == pageCursor(i))
+                    index = i;
+            }
+            if (index < 0) {
+                return LLMQore::failedFuture<QJsonValue>(
+                    Rpc::RemoteError(Rpc::ErrorCode::InvalidParams, QStringLiteral("Invalid cursor")));
+            }
+        }
+        QJsonObject result = {{itemsKey, pages.at(index)}};
+        if (index + 1 < pages.size())
+            result.insert("nextCursor", pageCursor(index + 1));
+        return LLMQore::readyFuture<QJsonValue>(result);
+    });
+}
+
+QJsonObject toolJson(const QString &name)
+{
+    return QJsonObject{{"name", name}, {"inputSchema", QJsonObject{{"type", "object"}}}};
+}
+
+QStringList toolNames(const QList<ToolInfo> &tools)
+{
+    QStringList names;
+    names.reserve(tools.size());
+    for (const ToolInfo &tool : tools)
+        names.append(tool.name);
+    return names;
+}
+
 class McpLoopbackTest : public ::testing::Test
 {
 protected:
@@ -1463,4 +1510,221 @@ TEST_F(McpLoopbackTest, ReadResourceWithEmptyContentsYieldsAnEmptyList)
         = waitForFuture(pair.client->readResource("mem://empty"));
     EXPECT_TRUE(contents.isEmpty())
         << "no entries must not turn into one default-constructed entry";
+}
+
+TEST_F(McpLoopbackTest, ListToolsFollowsNextCursorToTheLastPage)
+{
+    QList<QJsonObject> received;
+    LLMQoreTest::McpPair pair;
+    servePages(
+        pair.server->session(),
+        QLatin1String(Method::ToolsList),
+        QStringLiteral("tools"),
+        {QJsonArray{toolJson("a"), toolJson("b")},
+         QJsonArray{toolJson("c"), toolJson("d")},
+         QJsonArray{toolJson("e")}},
+        &received);
+
+    pair.initialize();
+
+    const QList<ToolInfo> tools = waitForFuture(pair.client->listTools());
+    EXPECT_EQ(toolNames(tools), QStringList({"a", "b", "c", "d", "e"}));
+    EXPECT_EQ(toolNames(pair.client->cachedTools()), QStringList({"a", "b", "c", "d", "e"}));
+
+    ASSERT_EQ(received.size(), 3);
+    EXPECT_FALSE(received.at(0).contains("cursor"));
+    EXPECT_EQ(received.at(1).value("cursor").toString(), pageCursor(1));
+    EXPECT_EQ(received.at(2).value("cursor").toString(), pageCursor(2));
+}
+
+TEST_F(McpLoopbackTest, ListResourcesFollowsNextCursorToTheLastPage)
+{
+    QList<QJsonObject> received;
+    LLMQoreTest::McpPair pair;
+    servePages(
+        pair.server->session(),
+        QLatin1String(Method::ResourcesList),
+        QStringLiteral("resources"),
+        {QJsonArray{QJsonObject{{"uri", "mem://1"}, {"name", "one"}}},
+         QJsonArray{QJsonObject{{"uri", "mem://2"}, {"name", "two"}}}},
+        &received);
+
+    pair.initialize();
+
+    const QList<ResourceInfo> resources = waitForFuture(pair.client->listResources());
+    ASSERT_EQ(resources.size(), 2);
+    EXPECT_EQ(resources.at(0).uri, "mem://1");
+    EXPECT_EQ(resources.at(1).uri, "mem://2");
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received.at(1).value("cursor").toString(), pageCursor(1));
+}
+
+TEST_F(McpLoopbackTest, ListResourceTemplatesFollowsNextCursorToTheLastPage)
+{
+    QList<QJsonObject> received;
+    LLMQoreTest::McpPair pair;
+    servePages(
+        pair.server->session(),
+        QLatin1String(Method::ResourcesTemplatesList),
+        QStringLiteral("resourceTemplates"),
+        {QJsonArray{QJsonObject{{"uriTemplate", "mem://a/{id}"}, {"name", "a"}}},
+         QJsonArray{QJsonObject{{"uriTemplate", "mem://b/{id}"}, {"name", "b"}}}},
+        &received);
+
+    pair.initialize();
+
+    const QList<ResourceTemplate> templates = waitForFuture(pair.client->listResourceTemplates());
+    ASSERT_EQ(templates.size(), 2);
+    EXPECT_EQ(templates.at(0).uriTemplate, "mem://a/{id}");
+    EXPECT_EQ(templates.at(1).uriTemplate, "mem://b/{id}");
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received.at(1).value("cursor").toString(), pageCursor(1));
+}
+
+TEST_F(McpLoopbackTest, ListPromptsFollowsNextCursorToTheLastPage)
+{
+    QList<QJsonObject> received;
+    LLMQoreTest::McpPair pair;
+    servePages(
+        pair.server->session(),
+        QLatin1String(Method::PromptsList),
+        QStringLiteral("prompts"),
+        {QJsonArray{QJsonObject{{"name", "first"}}},
+         QJsonArray{},
+         QJsonArray{QJsonObject{{"name", "third"}}}},
+        &received);
+
+    pair.initialize();
+
+    const QList<PromptInfo> prompts = waitForFuture(pair.client->listPrompts());
+    ASSERT_EQ(prompts.size(), 2) << "an empty page in the middle does not end the listing";
+    EXPECT_EQ(prompts.at(0).name, "first");
+    EXPECT_EQ(prompts.at(1).name, "third");
+    EXPECT_EQ(received.size(), 3);
+}
+
+TEST_F(McpLoopbackTest, AnEmptyOrNullNextCursorEndsTheListing)
+{
+    int requests = 0;
+    QJsonValue nextCursor = QString();
+    LLMQoreTest::McpPair pair;
+    pair.server->session()->setRequestHandler(
+        QLatin1String(Method::ToolsList), [&requests, &nextCursor](const QJsonObject &) {
+            ++requests;
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"tools", QJsonArray{toolJson("only")}}, {"nextCursor", nextCursor}});
+        });
+
+    pair.initialize();
+
+    EXPECT_EQ(toolNames(waitForFuture(pair.client->listTools())), QStringList({"only"}));
+    EXPECT_EQ(requests, 1);
+
+    nextCursor = QJsonValue::Null;
+    EXPECT_EQ(toolNames(waitForFuture(pair.client->listTools())), QStringList({"only"}));
+    EXPECT_EQ(requests, 2);
+}
+
+TEST_F(McpLoopbackTest, ListingFailsWhenTheServerIgnoresTheCursor)
+{
+    int requests = 0;
+    LLMQoreTest::McpPair pair;
+    pair.server->session()
+        ->setRequestHandler(QLatin1String(Method::ToolsList), [&requests](const QJsonObject &) {
+            ++requests;
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"tools", QJsonArray{toolJson("first")}}, {"nextCursor", pageCursor(1)}});
+        });
+
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->listTools());
+        FAIL() << "Expected Rpc::ProtocolError";
+    } catch (const Rpc::ProtocolError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("tools/list")) << e.what();
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+    EXPECT_EQ(requests, 2);
+    EXPECT_TRUE(pair.client->cachedTools().isEmpty());
+}
+
+TEST_F(McpLoopbackTest, ListingFailsWhenTheCursorsGoRoundInACircle)
+{
+    QStringList receivedCursors;
+    LLMQoreTest::McpPair pair;
+    pair.server->session()->setRequestHandler(
+        QLatin1String(Method::ResourcesList), [&receivedCursors](const QJsonObject &params) {
+            const QString cursor = params.value("cursor").toString();
+            receivedCursors.append(cursor);
+            const QString next = cursor == pageCursor(1) ? pageCursor(2) : pageCursor(1);
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"resources", QJsonArray{}}, {"nextCursor", next}});
+        });
+
+    pair.initialize();
+
+    EXPECT_THROW(waitForFuture(pair.client->listResources()), Rpc::ProtocolError);
+    EXPECT_EQ(receivedCursors, QStringList({QString(), pageCursor(1), pageCursor(2)}));
+}
+
+TEST_F(McpLoopbackTest, ListingFailsWhenTheServerNeverStopsPaging)
+{
+    int requests = 0;
+    LLMQoreTest::McpPair pair;
+    pair.server->session()
+        ->setRequestHandler(QLatin1String(Method::PromptsList), [&requests](const QJsonObject &) {
+            ++requests;
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"prompts", QJsonArray{}}, {"nextCursor", pageCursor(requests)}});
+        });
+
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->listPrompts(), std::chrono::seconds(60));
+        FAIL() << "Expected Rpc::ProtocolError";
+    } catch (const Rpc::ProtocolError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("prompts/list")) << e.what();
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+    EXPECT_EQ(requests, 1000);
+}
+
+TEST_F(McpLoopbackTest, AFailedPageFailsTheWholeListing)
+{
+    QList<QJsonObject> received;
+    LLMQoreTest::McpPair pair;
+    servePages(
+        pair.server->session(),
+        QLatin1String(Method::ToolsList),
+        QStringLiteral("tools"),
+        {QJsonArray{toolJson("cached")}},
+        &received);
+
+    pair.initialize();
+    ASSERT_EQ(toolNames(waitForFuture(pair.client->listTools())), QStringList({"cached"}));
+
+    pair.server->session()
+        ->setRequestHandler(QLatin1String(Method::ToolsList), [](const QJsonObject &params) {
+            if (params.contains("cursor")) {
+                return LLMQore::failedFuture<QJsonValue>(
+                    Rpc::RemoteError(Rpc::ErrorCode::InvalidParams, QStringLiteral("Invalid cursor")));
+            }
+            return LLMQore::readyFuture<QJsonValue>(
+                QJsonObject{{"tools", QJsonArray{toolJson("fresh")}}, {"nextCursor", pageCursor(1)}});
+        });
+
+    try {
+        waitForFuture(pair.client->listTools());
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+    EXPECT_EQ(toolNames(pair.client->cachedTools()), QStringList({"cached"}))
+        << "a listing that fails part-way leaves the cached tools as they were";
 }
