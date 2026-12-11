@@ -50,6 +50,8 @@ private slots:
     void onProcessFinished(int exitCode, QProcess::ExitStatus status);
 
 private:
+    void discardProcess();
+
     Rpc::StdioLaunchConfig m_config;
     QProcess *m_process = nullptr;
 
