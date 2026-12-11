@@ -38,6 +38,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `ProviderProfile` and a `*Profile()` function for every bundled client.
 - `Acp::ContentBlockType`, `ToolCallStatus`, `ToolKind`, `ToolCallContentType`, `PlanEntryStatus`, `PlanEntryPriority`, `SessionConfigOptionType` and `ErrorCode` name ACP's values and its two error codes.
 - `AcpClient::listSessions()`, `resumeSession()`, `closeSession()` and `deleteSession()` for ACP's `session/list`, `session/resume`, `session/close` and `session/delete`.
+- `AcpClient::sessionRoots()` returns the root set of a session, its `cwd` plus `additionalDirectories`. `DefaultFileSystemProvider` and `TerminalManager` refuse paths and working directories outside it once `setSessionRootsLookup()` is set, and `Acp::isInsideSessionRoots()` makes the same check for other providers.
 
 ### Fixed
 

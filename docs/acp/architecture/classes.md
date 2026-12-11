@@ -42,6 +42,7 @@ classDiagram
         newSession(cwd, mcpServers) QFuture
         prompt(sessionId, blocks) QFuture
         cancel(sessionId)
+        sessionRoots(sessionId) QStringList
         agentMessageChunk(sessionId, text)
         toolCallUpdated(sessionId, ToolCall)
         planUpdated(sessionId, Plan)
@@ -86,11 +87,13 @@ classDiagram
     class TerminalManager {
         // default AcpTerminalProvider
         // QProcess per terminalId, ring-buffered output
+        setSessionRootsLookup(lookup)
     }
 
     AcpTerminalProvider <|-- TerminalManager
     class DefaultFileSystemProvider {
         // QFile-backed default
+        setSessionRootsLookup(lookup)
     }
     AcpFileSystemProvider <|-- DefaultFileSystemProvider
 ```

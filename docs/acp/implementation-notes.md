@@ -19,6 +19,7 @@ and file locations.
 | FS provider (QFile impl) | [`include/LLMQore/DefaultFileSystemProvider.hpp`](../../include/LLMQore/DefaultFileSystemProvider.hpp) | [`source/acp/DefaultFileSystemProvider.cpp`](../../source/acp/DefaultFileSystemProvider.cpp) |
 | Terminal provider (interface) | [`include/LLMQore/AcpTerminalProvider.hpp`](../../include/LLMQore/AcpTerminalProvider.hpp) | — |
 | Terminal provider (QProcess impl) | [`include/LLMQore/TerminalManager.hpp`](../../include/LLMQore/TerminalManager.hpp) | [`source/acp/TerminalManager.cpp`](../../source/acp/TerminalManager.cpp) |
+| Session root check | [`include/LLMQore/AcpSessionRoots.hpp`](../../include/LLMQore/AcpSessionRoots.hpp) | [`source/acp/AcpSessionRoots.cpp`](../../source/acp/AcpSessionRoots.cpp) |
 | Agent launch config | [`include/LLMQore/AcpAgentConfig.hpp`](../../include/LLMQore/AcpAgentConfig.hpp) | [`source/acp/AcpAgentConfig.cpp`](../../source/acp/AcpAgentConfig.cpp) |
 | Agent catalogue (JSON-loaded) | [`include/LLMQore/AcpAgentRegistry.hpp`](../../include/LLMQore/AcpAgentRegistry.hpp) | [`source/acp/AcpAgentRegistry.cpp`](../../source/acp/AcpAgentRegistry.cpp) |
 | GUI example (ACP path) | — | [`example/ChatController.cpp`](../../example/ChatController.cpp) + [`example/Main.qml`](../../example/Main.qml) |

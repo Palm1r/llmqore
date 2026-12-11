@@ -6,6 +6,7 @@
 #include <memory>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFutureWatcher>
@@ -253,6 +254,98 @@ TEST_F(AcpLoopbackTest, ResumeSessionThatFailsLeavesSessionIdsUnchanged)
     params.cwd = "/home/test";
     EXPECT_THROW(waitForFuture(client.resumeSession(params)), Rpc::RemoteError);
     EXPECT_EQ(client.sessionIds(), before);
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, SessionRootsFollowTheSessionLifecycle)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    agent.sessionId = "sess-A";
+    for (const char *method : {Method::LoadSession, Method::ResumeSession, Method::CloseSession}) {
+        agent.session()->setRequestHandler(QLatin1String(method), [](const QJsonObject &) {
+            return resolvedJson(QJsonObject{});
+        });
+    }
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+
+    NewSessionParams created;
+    created.cwd = "/work/a";
+    created.additionalDirectories = QStringList{"/work/lib"};
+    waitForFuture(client.newSession(created));
+    EXPECT_EQ(client.sessionRoots("sess-A"), QStringList({"/work/a", "/work/lib"}));
+
+    LoadSessionParams loaded;
+    loaded.sessionId = "sess-A";
+    loaded.cwd = "/work/a";
+    waitForFuture(client.loadSession(loaded));
+    EXPECT_EQ(client.sessionRoots("sess-A"), QStringList({"/work/a"}));
+
+    ResumeSessionParams resumed;
+    resumed.sessionId = "sess-B";
+    resumed.cwd = "/work/b";
+    resumed.additionalDirectories = QStringList{"/work/shared"};
+    waitForFuture(client.resumeSession(resumed));
+    EXPECT_EQ(client.sessionRoots("sess-B"), QStringList({"/work/b", "/work/shared"}));
+
+    waitForVoidFuture(client.closeSession("sess-A"));
+    EXPECT_TRUE(client.sessionRoots("sess-A").isEmpty());
+    EXPECT_TRUE(client.sessionRoots("unknown").isEmpty());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, FileSystemProviderReadsOnlyInsideTheRootsOfTheSession)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString root = dir.filePath("root");
+    ASSERT_TRUE(QDir().mkpath(root));
+    for (const QString &path : {root + "/inside.txt", dir.filePath("outside.txt")}) {
+        QFile f(path);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write("content");
+    }
+
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(
+        [&client](const QString &sessionId) { return client.sessionRoots(sessionId); });
+    client.setFileSystemProvider(&fs);
+    waitForFuture(client.connectAndInitialize());
+
+    NewSessionParams created;
+    created.cwd = root;
+    waitForFuture(client.newSession(created));
+
+    const auto read = [&agent](const QString &path) {
+        ReadTextFileParams p;
+        p.sessionId = agent.sessionId;
+        p.path = path;
+        return agent.session()->sendRequest(QLatin1String(Method::FsReadTextFile), p.toJson());
+    };
+
+    const QJsonValue inside = waitForFuture(read(root + "/inside.txt"));
+    EXPECT_EQ(ReadTextFileResult::fromJson(inside.toObject()).content, "content");
+
+    try {
+        waitForFuture(read(dir.filePath("outside.txt")));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
 
     delete serverTransport;
     delete clientTransport;

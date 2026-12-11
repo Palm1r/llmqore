@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -44,6 +45,21 @@ protected:
     }
     QCoreApplication *m_app = nullptr;
 };
+
+bool writeFile(const QString &path, const QByteArray &content)
+{
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return false;
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+}
+
+SessionRootsLookup rootsOfSession(const QString &sessionId, const QStringList &roots)
+{
+    return [sessionId, roots](const QString &asked) {
+        return asked == sessionId ? roots : QStringList();
+    };
+}
 
 int remoteErrorCode(const std::function<void()> &wait)
 {
@@ -257,4 +273,150 @@ TEST_F(AcpProvidersTest, TerminalIdIsUnknownOnceReleased)
     EXPECT_EQ(
         remoteErrorCode([&second]() { second.waitForFinished(); }),
         Acp::ErrorCode::ResourceNotFound);
+}
+
+TEST_F(AcpProvidersTest, DefaultFileSystemReadsOnlyInsideTheSessionRoots)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString root = dir.filePath("root");
+    ASSERT_TRUE(writeFile(root + "/inside.txt", "inside"));
+    ASSERT_TRUE(writeFile(dir.filePath("outside.txt"), "outside"));
+
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(rootsOfSession("s", {root}));
+
+    EXPECT_EQ(
+        waitForFuture(fs.readTextFile("s", root + "/inside.txt", std::nullopt, std::nullopt)),
+        "inside");
+
+    const auto readCode = [&fs](const QString &sessionId, const QString &path) {
+        QFuture<QString> f = fs.readTextFile(sessionId, path, std::nullopt, std::nullopt);
+        return remoteErrorCode([&f]() { waitForFuture(f); });
+    };
+    EXPECT_EQ(readCode("s", dir.filePath("outside.txt")), Rpc::ErrorCode::InvalidParams);
+    EXPECT_EQ(readCode("s", root + "/../outside.txt"), Rpc::ErrorCode::InvalidParams);
+    EXPECT_EQ(readCode("s", "inside.txt"), Rpc::ErrorCode::InvalidParams);
+    EXPECT_EQ(readCode("other", root + "/inside.txt"), Rpc::ErrorCode::InvalidParams);
+    EXPECT_EQ(readCode("s", root + "/missing.txt"), Acp::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(readCode("s", dir.filePath("missing.txt")), Rpc::ErrorCode::InvalidParams);
+}
+
+TEST_F(AcpProvidersTest, DefaultFileSystemWritesOnlyInsideTheSessionRoots)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString root = dir.filePath("root");
+    ASSERT_TRUE(QDir().mkpath(root));
+
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(rootsOfSession("s", {root}));
+
+    QFuture<void> nested = fs.writeTextFile("s", root + "/new/dir/file.txt", "nested");
+    nested.waitForFinished();
+    EXPECT_TRUE(QFileInfo::exists(root + "/new/dir/file.txt"));
+
+    QFuture<void> outside = fs.writeTextFile("s", dir.filePath("escape.txt"), "x");
+    EXPECT_EQ(
+        remoteErrorCode([&outside]() { outside.waitForFinished(); }), Rpc::ErrorCode::InvalidParams);
+    QFuture<void> dotted = fs.writeTextFile("s", root + "/new/../../dotted.txt", "x");
+    EXPECT_EQ(
+        remoteErrorCode([&dotted]() { dotted.waitForFinished(); }), Rpc::ErrorCode::InvalidParams);
+    EXPECT_FALSE(QFileInfo::exists(dir.filePath("escape.txt")));
+    EXPECT_FALSE(QFileInfo::exists(dir.filePath("dotted.txt")));
+}
+
+TEST_F(AcpProvidersTest, DefaultFileSystemAcceptsEveryRootOfTheSession)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString cwd = dir.filePath("cwd");
+    const QString extra = dir.filePath("extra");
+    ASSERT_TRUE(QDir().mkpath(cwd));
+    ASSERT_TRUE(writeFile(extra + "/lib.txt", "library"));
+
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(rootsOfSession("s", {cwd, extra}));
+
+    EXPECT_EQ(
+        waitForFuture(fs.readTextFile("s", extra + "/lib.txt", std::nullopt, std::nullopt)),
+        "library");
+}
+
+TEST_F(AcpProvidersTest, DefaultFileSystemDoesNotFollowALinkOutOfTheRoots)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "QFile::link makes a shortcut, not a symbolic link, on Windows";
+#endif
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString root = dir.filePath("root");
+    const QString outside = dir.filePath("outside");
+    ASSERT_TRUE(QDir().mkpath(root));
+    ASSERT_TRUE(writeFile(outside + "/secret.txt", "secret"));
+    ASSERT_TRUE(QFile::link(outside, root + "/linked"));
+    ASSERT_TRUE(QFile::link(outside + "/planted.txt", root + "/dangling"));
+
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(rootsOfSession("s", {root}));
+
+    QFuture<QString> read
+        = fs.readTextFile("s", root + "/linked/secret.txt", std::nullopt, std::nullopt);
+    EXPECT_EQ(remoteErrorCode([&read]() { waitForFuture(read); }), Rpc::ErrorCode::InvalidParams);
+
+    QFuture<void> write = fs.writeTextFile("s", root + "/dangling", "planted");
+    EXPECT_EQ(remoteErrorCode([&write]() { write.waitForFinished(); }), Rpc::ErrorCode::InvalidParams);
+    EXPECT_FALSE(QFileInfo::exists(outside + "/planted.txt"));
+}
+
+TEST_F(AcpProvidersTest, DefaultFileSystemResolvesALinkedRoot)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "QFile::link makes a shortcut, not a symbolic link, on Windows";
+#endif
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString real = dir.filePath("real");
+    ASSERT_TRUE(writeFile(real + "/file.txt", "through the link"));
+    ASSERT_TRUE(QFile::link(real, dir.filePath("alias")));
+
+    DefaultFileSystemProvider fs;
+    fs.setSessionRootsLookup(rootsOfSession("s", {dir.filePath("alias")}));
+
+    EXPECT_EQ(
+        waitForFuture(fs.readTextFile("s", real + "/file.txt", std::nullopt, std::nullopt)),
+        "through the link");
+}
+
+TEST_F(AcpProvidersTest, TerminalRunsOnlyInsideTheSessionRoots)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString root = dir.filePath("root");
+    ASSERT_TRUE(writeFile(root + "/marker-file.txt", ""));
+
+    TerminalManager tm;
+    tm.setSessionRootsLookup(rootsOfSession("s", {root}));
+
+    CreateTerminalParams outside;
+    outside.sessionId = "s";
+    outside.cwd = dir.path();
+#ifdef Q_OS_WIN
+    outside.command = "cmd";
+    outside.args = QStringList{"/c", "dir", "/b"};
+#else
+    outside.command = "/bin/ls";
+#endif
+    QFuture<CreateTerminalResult> refused = tm.createTerminal(outside);
+    EXPECT_EQ(
+        remoteErrorCode([&refused]() { waitForFuture(refused); }), Rpc::ErrorCode::InvalidParams);
+
+    CreateTerminalParams defaulted = outside;
+    defaulted.cwd.clear();
+    const CreateTerminalResult created = waitForFuture(tm.createTerminal(defaulted));
+    waitForFuture(tm.waitForExit("s", created.terminalId));
+    const TerminalOutputResult out = waitForFuture(tm.terminalOutput("s", created.terminalId));
+    EXPECT_TRUE(out.output.contains("marker-file.txt")) << out.output.toStdString();
+
+    waitForVoidFuture(tm.releaseTerminal("s", created.terminalId));
 }

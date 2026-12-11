@@ -100,6 +100,7 @@ public:
     const InitializeResult &agentInfo() const { return m_initResult; }
     ClientCapabilities clientCapabilities() const;
     QStringList sessionIds() const { return m_sessions.keys(); }
+    QStringList sessionRoots(const QString &sessionId) const;
 
     Rpc::JsonRpcSession *session() const { return m_peer->session(); }
     Rpc::Transport *transport() const { return m_peer->transport(); }
@@ -140,6 +141,7 @@ private:
     struct SessionState
     {
         QHash<QString, ToolCall> tools;
+        QStringList roots;
     };
 
     Rpc::ProtocolPeer *m_peer = nullptr;

@@ -13,6 +13,7 @@
 #include <LLMQore/AcpClient.hpp>
 #include <LLMQore/AcpFileSystemProvider.hpp>
 #include <LLMQore/AcpPermissionProvider.hpp>
+#include <LLMQore/AcpSessionRoots.hpp>
 #include <LLMQore/AcpTerminalProvider.hpp>
 #include <LLMQore/AcpTypes.hpp>
 #include <LLMQore/DefaultFileSystemProvider.hpp>

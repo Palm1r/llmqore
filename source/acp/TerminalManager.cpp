@@ -67,6 +67,11 @@ TerminalManager::~TerminalManager()
     qDeleteAll(m_terminals);
 }
 
+void TerminalManager::setSessionRootsLookup(SessionRootsLookup lookup)
+{
+    m_sessionRoots = std::move(lookup);
+}
+
 void TerminalManager::appendOutput(Terminal *t, const QByteArray &data)
 {
     if (data.isEmpty())
@@ -101,6 +106,18 @@ void TerminalManager::onFinished(Terminal *t, int exitCode, int exitStatus)
 
 QFuture<CreateTerminalResult> TerminalManager::createTerminal(const CreateTerminalParams &params)
 {
+    QString cwd = params.cwd;
+    if (m_sessionRoots) {
+        const QStringList roots = m_sessionRoots(params.sessionId);
+        if (cwd.isEmpty() && !roots.isEmpty())
+            cwd = roots.first();
+        if (!isInsideSessionRoots(cwd, roots)) {
+            return LLMQore::failedFuture<CreateTerminalResult>(Rpc::RemoteError(
+                Rpc::ErrorCode::InvalidParams,
+                QString("Working directory is outside the session's roots: %1").arg(cwd)));
+        }
+    }
+
     const QString id = QStringLiteral("term-%1").arg(m_nextId++);
 
     auto *terminal = new Terminal();
@@ -116,8 +133,8 @@ QFuture<CreateTerminalResult> TerminalManager::createTerminal(const CreateTermin
         env.insert(e.name, e.value);
     process->setProcessEnvironment(env);
 
-    if (!params.cwd.isEmpty())
-        process->setWorkingDirectory(params.cwd);
+    if (!cwd.isEmpty())
+        process->setWorkingDirectory(cwd);
 
     Terminal *raw = terminal;
     connect(process, &QProcess::readyReadStandardOutput, this, [this, raw, process]() {

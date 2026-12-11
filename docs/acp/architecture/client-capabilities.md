@@ -61,7 +61,39 @@ Why route through the host instead of letting the agent touch disk directly:
 - **A missing file** is answered with `-32002` (`Acp::ErrorCode::ResourceNotFound`),
   as ACP asks; a file that exists but cannot be opened with `-32602`.
 - **Sandboxing.** The provider is the single chokepoint to confine paths to the
-  session `cwd` + `additionalDirectories`.
+  session `cwd` + `additionalDirectories`; see [Session roots](#session-roots).
+
+## Session roots
+
+ACP asks a client to check `fs/*` paths and the terminal `cwd` against the session's
+root set, `cwd` plus `additionalDirectories`, and to deny the request or ask the user
+outside it. `AcpClient` keeps the roots it sent for each session:
+`sessionRoots(sessionId)` returns them, replaced by `loadSession()` and
+`resumeSession()` and forgotten by `closeSession()`.
+
+The default providers enforce the set once they are told where to find it:
+
+```cpp
+QPointer<Acp::AcpClient> owner(client);
+const Acp::SessionRootsLookup roots = [owner](const QString &sessionId) {
+    return owner ? owner->sessionRoots(sessionId) : QStringList();
+};
+fileSystem->setSessionRootsLookup(roots);
+terminals->setSessionRootsLookup(roots);
+```
+
+- A path is checked when the request arrives. Symbolic links and `..` in the part that
+  exists are resolved, the part that does not exist yet is appended to it, and the
+  result is compared with each resolved root component by component, ignoring case on
+  Windows only. A relative path, a dangling link, an unknown session and a session
+  without roots are refused.
+- A refused request is answered with `-32602` (Invalid params), since ACP defines no
+  code for it. The check comes first, so a missing file outside the roots is refused
+  rather than reported as `-32002`.
+- `terminal/create` without a `cwd` runs in the session's `cwd`; a `cwd` outside the
+  roots is refused.
+- Without a lookup nothing is checked. `isInsideSessionRoots(path, roots)` is the same
+  check for a custom provider, which may ask the user instead of refusing.
 
 ## Terminal — `terminal/*`
 

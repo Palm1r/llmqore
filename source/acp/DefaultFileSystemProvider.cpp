@@ -30,15 +30,29 @@ QString sliceLines(const QString &text, std::optional<int> line, std::optional<i
     return lines.mid(start, count).join(QLatin1Char('\n'));
 }
 
+Rpc::RemoteError outsideSessionRoots(const QString &path)
+{
+    return Rpc::RemoteError(
+        Rpc::ErrorCode::InvalidParams, QString("Path is outside the session's roots: %1").arg(path));
+}
+
 } // namespace
 
 DefaultFileSystemProvider::DefaultFileSystemProvider(QObject *parent)
     : AcpFileSystemProvider(parent)
 {}
 
-QFuture<QString> DefaultFileSystemProvider::readTextFile(
-    const QString &, const QString &path, std::optional<int> line, std::optional<int> limit)
+void DefaultFileSystemProvider::setSessionRootsLookup(SessionRootsLookup lookup)
 {
+    m_sessionRoots = std::move(lookup);
+}
+
+QFuture<QString> DefaultFileSystemProvider::readTextFile(
+    const QString &sessionId, const QString &path, std::optional<int> line, std::optional<int> limit)
+{
+    if (m_sessionRoots && !isInsideSessionRoots(path, m_sessionRoots(sessionId)))
+        return LLMQore::failedFuture<QString>(outsideSessionRoots(path));
+
     if (!QFileInfo::exists(path)) {
         return LLMQore::failedFuture<QString>(
             Rpc::RemoteError(ErrorCode::ResourceNotFound, QString("File not found: %1").arg(path)));
@@ -55,12 +69,14 @@ QFuture<QString> DefaultFileSystemProvider::readTextFile(
 }
 
 QFuture<void> DefaultFileSystemProvider::writeTextFile(
-    const QString &, const QString &path, const QString &content)
+    const QString &sessionId, const QString &path, const QString &content)
 {
     if (!m_writable) {
         return LLMQore::failedFuture<void>(Rpc::RemoteError(
             Rpc::ErrorCode::MethodNotFound, QStringLiteral("writes disabled")));
     }
+    if (m_sessionRoots && !isInsideSessionRoots(path, m_sessionRoots(sessionId)))
+        return LLMQore::failedFuture<void>(outsideSessionRoots(path));
 
     QFileInfo(path).absoluteDir().mkpath(QStringLiteral("."));
     QFile file(path);

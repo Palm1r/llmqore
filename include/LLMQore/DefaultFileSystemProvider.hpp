@@ -4,6 +4,7 @@
 #pragma once
 
 #include <LLMQore/AcpFileSystemProvider.hpp>
+#include <LLMQore/AcpSessionRoots.hpp>
 #include <LLMQore/LLMQore_global.h>
 
 namespace LLMQore::Acp {
@@ -17,6 +18,8 @@ public:
     void setWritable(bool writable) { m_writable = writable; }
     bool supportsWrite() const override { return m_writable; }
 
+    void setSessionRootsLookup(SessionRootsLookup lookup);
+
     QFuture<QString> readTextFile(
         const QString &sessionId,
         const QString &path,
@@ -28,6 +31,7 @@ public:
 
 private:
     bool m_writable = true;
+    SessionRootsLookup m_sessionRoots;
 };
 
 } // namespace LLMQore::Acp
