@@ -45,6 +45,5 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - Protocol headers (`Accept`, `Content-Type`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`, `Cache-Control`) can no longer be overridden from `HttpTransportConfig::headers`; such entries are dropped with one warning.
 - `McpHttpServerTransport` checks `Origin` with its default configuration, so a web page can no longer reach a local server through DNS rebinding, and it answers 400 to an unsupported `MCP-Protocol-Version`.
 - `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
-- `McpToolBinder` schedules one reconnect, not two, when a server it started closes the connection during its first `initialize`.
 - The 2024-11-05 transport survives a handler that stops, restarts or deletes it from inside one of its signals.
 - Debug builds assert that a provider handed to `McpClient` or `McpServer` lives on its thread.
