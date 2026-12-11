@@ -10,6 +10,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 
 - `Mcp::McpHttpTransport` is now `Mcp::McpStreamableHttpTransport` (2025-03-26 and later) and `Mcp::McpSseHttpTransport` (2024-11-05); `Mcp::makeHttpTransport()` picks one from `HttpTransportConfig::spec`.
 - `MistralClient` is gone; use `OpenAIClient` with `setProfile(mistralProfile())`.
+- `McpClient::readResource()` and `BaseResourceProvider::readResource()` return `QList<ResourceContents>`: every entry of `contents`, where only the first one used to survive.
 - Subclasses of `BaseClient` and `BaseMessage` move to a new extension surface: `processBufferedBody()`, `streamFraming()` / `processJsonLine()`, `errorAnnotations()`, `recordStopReason()`, `clearDerivedCaches()`.
 - `Rpc::Transport` gains the virtual `abandon(requestId)`, and the layout of `HttpTransportConfig`, `SSEParser`, `McpServer`, `BaseClient` and `BaseMessage` changed.
 

@@ -101,15 +101,15 @@ QFuture<QList<ResourceInfo>> StaticResourceProvider::listResources()
     return readyFuture(std::move(resources));
 }
 
-QFuture<ResourceContents> StaticResourceProvider::readResource(const QString &uri)
+QFuture<QList<ResourceContents>> StaticResourceProvider::readResource(const QString &uri)
 {
     const auto entry = m_entries.constFind(uri);
     if (entry == m_entries.constEnd()) {
-        return failedFuture<ResourceContents>(
+        return failedFuture<QList<ResourceContents>>(
             Rpc::ProtocolError(QString("Resource not found: %1").arg(uri)));
     }
 
-    return readyFuture(entry->contents);
+    return readyFuture(QList<ResourceContents>{entry->contents});
 }
 
 } // namespace LLMQore::Mcp

@@ -198,11 +198,13 @@ TEST(StaticResourceProviderTest, ListsInInsertionOrderAndReadsBack)
     EXPECT_EQ(resources[0].name, QStringLiteral("mem://a"));
     EXPECT_EQ(resources[1].name, QStringLiteral("Beta"));
 
-    const ResourceContents contents
+    const QList<ResourceContents> contents
         = waitForFuture(provider.readResource(QStringLiteral("mem://b")));
-    EXPECT_EQ(contents.text, QStringLiteral("beta"));
-    EXPECT_EQ(contents.mimeType, QStringLiteral("text/plain"));
-    EXPECT_TRUE(contents.blob.isEmpty());
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().uri, QStringLiteral("mem://b"));
+    EXPECT_EQ(contents.first().text, QStringLiteral("beta"));
+    EXPECT_EQ(contents.first().mimeType, QStringLiteral("text/plain"));
+    EXPECT_TRUE(contents.first().blob.isEmpty());
 }
 
 TEST(StaticResourceProviderTest, BlobsKeepTheirBytes)
@@ -210,10 +212,11 @@ TEST(StaticResourceProviderTest, BlobsKeepTheirBytes)
     StaticResourceProvider provider;
     provider.addBlob(QStringLiteral("mem://png"), QByteArray("\x89PNG", 4));
 
-    const ResourceContents contents
+    const QList<ResourceContents> contents
         = waitForFuture(provider.readResource(QStringLiteral("mem://png")));
-    EXPECT_EQ(contents.blob, QByteArray("\x89PNG", 4));
-    EXPECT_TRUE(contents.text.isEmpty());
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().blob, QByteArray("\x89PNG", 4));
+    EXPECT_TRUE(contents.first().text.isEmpty());
 }
 
 TEST(StaticResourceProviderTest, BlobsDefaultToOctetStream)
@@ -225,7 +228,7 @@ TEST(StaticResourceProviderTest, BlobsDefaultToOctetStream)
     ASSERT_EQ(listed.size(), 1);
     EXPECT_EQ(listed.first().mimeType, QStringLiteral("application/octet-stream"));
     EXPECT_EQ(
-        waitForFuture(provider.readResource(QStringLiteral("mem://bin"))).mimeType,
+        waitForFuture(provider.readResource(QStringLiteral("mem://bin"))).value(0).mimeType,
         QStringLiteral("application/octet-stream"));
 }
 
@@ -261,7 +264,7 @@ TEST(StaticResourceProviderTest, AnUnknownUriFailsRatherThanReturningEmptyConten
         threw = true;
         EXPECT_TRUE(QString::fromUtf8(e.what()).contains(QStringLiteral("mem://missing")));
     }
-    EXPECT_TRUE(threw) << "an empty ResourceContents would look like an empty file";
+    EXPECT_TRUE(threw) << "an empty list would look like a resource with no contents";
 }
 
 TEST(StaticResourceProviderTest, ReplacingAResourceKeepsOneEntryWithTheNewContents)
@@ -272,9 +275,10 @@ TEST(StaticResourceProviderTest, ReplacingAResourceKeepsOneEntryWithTheNewConten
     provider.addText(QStringLiteral("mem://a"), QStringLiteral("two"));
 
     EXPECT_EQ(provider.size(), 1);
-    EXPECT_EQ(
-        waitForFuture(provider.readResource(QStringLiteral("mem://a"))).text,
-        QStringLiteral("two"));
+    const QList<ResourceContents> contents
+        = waitForFuture(provider.readResource(QStringLiteral("mem://a")));
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().text, QStringLiteral("two"));
 
     provider.remove(QStringLiteral("mem://a"));
     EXPECT_FALSE(provider.contains(QStringLiteral("mem://a")));

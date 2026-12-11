@@ -277,14 +277,17 @@ void McpServer::installHandlers()
                     Rpc::ErrorCode::InvalidParams, QStringLiteral("No resource providers")));
             }
 
-            return tryEachProvider<BaseResourceProvider, ResourceContents>(
+            return tryEachProvider<BaseResourceProvider, QList<ResourceContents>>(
                 this,
                 m_resourceProviders,
                 [uri](BaseResourceProvider *p) { return p->readResource(uri); },
-                [](const ResourceContents &c) -> std::optional<QJsonValue> {
-                    if (c.uri.isEmpty())
+                [](const QList<ResourceContents> &contents) -> std::optional<QJsonValue> {
+                    if (contents.isEmpty())
                         return std::nullopt;
-                    return QJsonValue(QJsonObject{{"contents", QJsonArray{c.toJson()}}});
+                    QJsonArray arr;
+                    for (const ResourceContents &c : contents)
+                        arr.append(c.toJson());
+                    return QJsonValue(QJsonObject{{"contents", arr}});
                 },
                 QString("Resource not found: %1").arg(uri));
         });

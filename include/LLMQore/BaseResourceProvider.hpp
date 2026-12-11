@@ -21,7 +21,10 @@ public:
     ~BaseResourceProvider() override = default;
 
     virtual QFuture<QList<ResourceInfo>> listResources() = 0;
-    virtual QFuture<ResourceContents> readResource(const QString &uri) = 0;
+    // Every entry the URI resolves to, in order. A provider the URI does not
+    // belong to fails the future or returns an empty list; the server then
+    // asks the next one.
+    virtual QFuture<QList<ResourceContents>> readResource(const QString &uri) = 0;
 
     virtual QFuture<QList<ResourceTemplate>> listResourceTemplates();
 

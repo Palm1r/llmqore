@@ -191,7 +191,7 @@ type for the whole library.
 | Method / notification | Client | Server | Tests |
 |---|---|---|---|
 | `resources/list` | ✅ `McpClient::listResources` | ✅ Aggregates across every registered `BaseResourceProvider` | `tst_McpLoopback.ResourcesListAndRead` |
-| `resources/read` | ✅ `McpClient::readResource` | ✅ Tries each provider in order, first hit wins | Same |
+| `resources/read` | ✅ `McpClient::readResource` returns every entry of `contents` as `QList<ResourceContents>` | ✅ Tries each provider in order; the first that returns at least one entry wins, and all of its entries are sent | Same, plus `tst_McpLoopback.ReadResourceReturnsEveryEntryOfContents`, `ReadResourceSkipsAProviderThatReturnsNoEntries`, `ReadResourceWithEmptyContentsYieldsAnEmptyList` |
 | `resources/templates/list` (URI-templated resources) | ✅ `McpClient::listResourceTemplates` | ✅ `BaseResourceProvider::listResourceTemplates` virtual (default: empty list). Aggregates across all providers. | `tst_McpLoopback.ResourceTemplatesListRoundTrips` |
 | `resources/subscribe` | ✅ `McpClient::subscribeResource` | ✅ Delegated to providers that declare `supportsSubscription()` | — |
 | `resources/unsubscribe` | ✅ `McpClient::unsubscribeResource` | ✅ | — |
