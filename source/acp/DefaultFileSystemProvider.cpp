@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QStringList>
 
+#include <LLMQore/AcpTypes.hpp>
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
@@ -38,6 +39,11 @@ DefaultFileSystemProvider::DefaultFileSystemProvider(QObject *parent)
 QFuture<QString> DefaultFileSystemProvider::readTextFile(
     const QString &, const QString &path, std::optional<int> line, std::optional<int> limit)
 {
+    if (!QFileInfo::exists(path)) {
+        return LLMQore::failedFuture<QString>(
+            Rpc::RemoteError(ErrorCode::ResourceNotFound, QString("File not found: %1").arg(path)));
+    }
+
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return LLMQore::failedFuture<QString>(Rpc::RemoteError(

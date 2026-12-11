@@ -47,3 +47,4 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
 - The 2024-11-05 transport survives a handler that stops, restarts or deletes it from inside one of its signals.
 - Debug builds assert that a provider handed to `McpClient` or `McpServer` lives on its thread.
+- `DefaultFileSystemProvider` answers `fs/read_text_file` for a file that does not exist with `-32002` (Resource not found), and `TerminalManager` answers every `terminal/*` call that names an unknown or released terminal the same way, instead of `-32602`. `terminal/kill` and `terminal/release` no longer succeed for such a terminal.

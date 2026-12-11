@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
@@ -43,6 +45,18 @@ protected:
     QCoreApplication *m_app = nullptr;
 };
 
+int remoteErrorCode(const std::function<void()> &wait)
+{
+    try {
+        wait();
+    } catch (const Rpc::RemoteError &e) {
+        return e.code();
+    } catch (...) {
+        return 0;
+    }
+    return 0;
+}
+
 } // namespace
 
 TEST_F(AcpProvidersTest, DefaultFileSystemWriteThenRead)
@@ -74,18 +88,13 @@ TEST_F(AcpProvidersTest, DefaultFileSystemReadSlice)
 
 TEST_F(AcpProvidersTest, DefaultFileSystemReadMissingRejects)
 {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+
     DefaultFileSystemProvider fs;
-    QFuture<QString> f = fs.readTextFile("s", "/no/such/file-xyz.txt", std::nullopt, std::nullopt);
-    bool threw = false;
-    try {
-        waitForFuture(f);
-        (void) f.result();
-    } catch (const Rpc::JsonRpcException &) {
-        threw = true;
-    } catch (...) {
-        threw = true;
-    }
-    EXPECT_TRUE(threw);
+    QFuture<QString> f
+        = fs.readTextFile("s", dir.filePath("missing.txt"), std::nullopt, std::nullopt);
+    EXPECT_EQ(remoteErrorCode([&f]() { waitForFuture(f); }), Acp::ErrorCode::ResourceNotFound);
 }
 
 TEST_F(AcpProvidersTest, DefaultFileSystemWriteDisabled)
@@ -160,13 +169,45 @@ TEST_F(AcpProvidersTest, TerminalRunsCommandAndReportsExit)
 TEST_F(AcpProvidersTest, TerminalUnknownIdRejects)
 {
     TerminalManager tm;
-    QFuture<TerminalOutputResult> f = tm.terminalOutput("s", "nope");
-    bool threw = false;
-    try {
-        waitForFuture(f);
-        (void) f.result();
-    } catch (...) {
-        threw = true;
-    }
-    EXPECT_TRUE(threw);
+    QFuture<TerminalOutputResult> output = tm.terminalOutput("s", "nope");
+    QFuture<WaitForTerminalExitResult> exit = tm.waitForExit("s", "nope");
+    QFuture<void> kill = tm.killTerminal("s", "nope");
+    QFuture<void> release = tm.releaseTerminal("s", "nope");
+
+    EXPECT_EQ(
+        remoteErrorCode([&output]() { waitForFuture(output); }), Acp::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(remoteErrorCode([&exit]() { waitForFuture(exit); }), Acp::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(
+        remoteErrorCode([&kill]() { kill.waitForFinished(); }), Acp::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(
+        remoteErrorCode([&release]() { release.waitForFinished(); }),
+        Acp::ErrorCode::ResourceNotFound);
+}
+
+TEST_F(AcpProvidersTest, TerminalIdIsUnknownOnceReleased)
+{
+    TerminalManager tm;
+
+    CreateTerminalParams p;
+    p.sessionId = "s";
+#ifdef Q_OS_WIN
+    p.command = "cmd";
+    p.args = QStringList{"/c", "echo hello"};
+#else
+    p.command = "/bin/echo";
+    p.args = QStringList{"hello"};
+#endif
+
+    const CreateTerminalResult created = waitForFuture(tm.createTerminal(p));
+    waitForFuture(tm.waitForExit("s", created.terminalId));
+    QFuture<void> first = tm.releaseTerminal("s", created.terminalId);
+    first.waitForFinished();
+
+    QFuture<TerminalOutputResult> output = tm.terminalOutput("s", created.terminalId);
+    QFuture<void> second = tm.releaseTerminal("s", created.terminalId);
+    EXPECT_EQ(
+        remoteErrorCode([&output]() { waitForFuture(output); }), Acp::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(
+        remoteErrorCode([&second]() { second.waitForFinished(); }),
+        Acp::ErrorCode::ResourceNotFound);
 }

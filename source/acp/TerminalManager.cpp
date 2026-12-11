@@ -7,6 +7,7 @@
 #include <QProcessEnvironment>
 #include <QPromise>
 
+#include <LLMQore/AcpTypes.hpp>
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
@@ -33,6 +34,12 @@ WaitForTerminalExitResult exitResult(std::optional<int> exitCode, const QString 
     r.exitCode = exitCode;
     r.signal = signal;
     return r;
+}
+
+Rpc::RemoteError unknownTerminal(const QString &terminalId)
+{
+    return Rpc::RemoteError(
+        ErrorCode::ResourceNotFound, QString("Unknown terminalId: %1").arg(terminalId));
 }
 
 } // namespace
@@ -127,9 +134,7 @@ QFuture<TerminalOutputResult> TerminalManager::terminalOutput(
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::failedFuture<TerminalOutputResult>(Rpc::RemoteError(
-            Rpc::ErrorCode::InvalidParams,
-            QString("Unknown terminalId: %1").arg(terminalId)));
+        return LLMQore::failedFuture<TerminalOutputResult>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     TerminalOutputResult r;
@@ -149,9 +154,7 @@ QFuture<WaitForTerminalExitResult> TerminalManager::waitForExit(
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::failedFuture<WaitForTerminalExitResult>(Rpc::RemoteError(
-            Rpc::ErrorCode::InvalidParams,
-            QString("Unknown terminalId: %1").arg(terminalId)));
+        return LLMQore::failedFuture<WaitForTerminalExitResult>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     if (t->finished)
@@ -166,11 +169,12 @@ QFuture<WaitForTerminalExitResult> TerminalManager::waitForExit(
 QFuture<void> TerminalManager::killTerminal(const QString &, const QString &terminalId)
 {
     auto it = m_terminals.find(terminalId);
-    if (it != m_terminals.end()) {
-        Terminal *t = it.value();
-        if (t->process && t->process->state() != QProcess::NotRunning)
-            t->process->kill();
-    }
+    if (it == m_terminals.end())
+        return LLMQore::failedFuture<void>(unknownTerminal(terminalId));
+
+    Terminal *t = it.value();
+    if (t->process && t->process->state() != QProcess::NotRunning)
+        t->process->kill();
     return LLMQore::readyFuture();
 }
 
@@ -178,7 +182,7 @@ QFuture<void> TerminalManager::releaseTerminal(const QString &, const QString &t
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::readyFuture();
+        return LLMQore::failedFuture<void>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     m_terminals.erase(it);

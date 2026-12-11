@@ -58,6 +58,8 @@ Why route through the host instead of letting the agent touch disk directly:
   Qt Creator's ACP Client does).
 - **`line` / `limit`** let the agent fetch a slice of a large file (1-based line,
   capped line count) without streaming the whole thing.
+- **A missing file** is answered with `-32002` (`Acp::ErrorCode::ResourceNotFound`),
+  as ACP asks; a file that exists but cannot be opened with `-32602`.
 - **Sandboxing.** The provider is the single chokepoint to confine paths to the
   session `cwd` + `additionalDirectories`.
 
@@ -73,6 +75,9 @@ The heaviest capability. `TerminalManager` (the default `AcpTerminalProvider`) o
 | `terminal/wait_for_exit` | resolve when the process exits, with `exitCode`/`signal` |
 | `terminal/kill` | terminate the process, keep the handle (output still readable) |
 | `terminal/release` | drop the handle and free resources |
+
+Every `terminal/*` call that names a `terminalId` the manager does not know, including
+one already released, is answered with `-32002` (`Acp::ErrorCode::ResourceNotFound`).
 
 ```mermaid
 stateDiagram-v2
