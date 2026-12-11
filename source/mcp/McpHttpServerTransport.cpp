@@ -6,9 +6,11 @@
 #include <LLMQore/HttpRequestParser.hpp>
 #include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/Log.hpp>
+#include <LLMQore/McpTypes.hpp>
 #include <LLMQore/SSEParser.hpp>
 
 #include <QHash>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
@@ -18,6 +20,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 
 namespace LLMQore::Mcp {
@@ -28,11 +31,33 @@ struct PendingRequestEntry
 {
     QPointer<QTcpSocket> socket;
     QTimer *timeoutTimer = nullptr;
+    QByteArray allowedOrigin;
 };
 
 QByteArray sseEventForMessage(const QJsonObject &msg)
 {
     return SSEParser::format(QJsonDocument(msg).toJson(QJsonDocument::Compact));
+}
+
+bool hasHeader(const HttpRequest &req, QByteArrayView name)
+{
+    for (auto it = req.headers.constBegin(); it != req.headers.constEnd(); ++it) {
+        if (QByteArrayView(it.key()).compare(name, Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool isLoopbackOrigin(const QByteArray &origin)
+{
+    const QUrl url(QString::fromUtf8(origin), QUrl::StrictMode);
+    if (!url.isValid() || !url.userInfo().isEmpty() || !url.path().isEmpty() || url.hasQuery()
+        || url.hasFragment())
+        return false;
+    if (url.scheme() != QLatin1String("http") && url.scheme() != QLatin1String("https"))
+        return false;
+    const QString host = url.host();
+    return host == QLatin1String("localhost") || QHostAddress(host).isLoopback();
 }
 
 } // namespace
@@ -183,13 +208,25 @@ struct McpHttpServerTransport::Impl
             return;
         }
 
-        if (!config.allowedOrigins.isEmpty()) {
-            const QString origin = QString::fromUtf8(req.header(QByteArrayView("origin")));
-            if (!config.allowedOrigins.contains(origin)) {
+        if (!isOriginAllowed(req)) {
+            qCWarning(llmMcpLog).noquote()
+                << QString("Rejecting %1 from disallowed Origin: %2")
+                       .arg(
+                           QString::fromLatin1(req.method),
+                           QString::fromUtf8(req.header(QByteArrayView("origin"))));
+            respondWithStatus(client, 403, "Forbidden");
+            return;
+        }
+        const QByteArray allowedOrigin = responseOrigin(req);
+
+        if (hasHeader(req, QByteArrayView("mcp-protocol-version"))) {
+            const QString version = QString::fromUtf8(
+                req.header(QByteArrayView("mcp-protocol-version")));
+            if (!knownProtocolVersions().contains(version)) {
                 qCWarning(llmMcpLog).noquote()
-                    << QString("Rejecting %1 from disallowed Origin: %2")
-                           .arg(QString::fromLatin1(req.method), origin);
-                respondWithStatus(client, 403, "Forbidden");
+                    << QString("Rejecting %1 with unsupported MCP-Protocol-Version: %2")
+                           .arg(QString::fromLatin1(req.method), version);
+                respondWithStatus(client, 400, "Bad Request");
                 return;
             }
         }
@@ -243,6 +280,7 @@ struct McpHttpServerTransport::Impl
             }
             PendingRequestEntry entry;
             entry.socket = QPointer<QTcpSocket>(client);
+            entry.allowedOrigin = allowedOrigin;
             entry.timeoutTimer = new QTimer(q);
             entry.timeoutTimer->setSingleShot(true);
             entry.timeoutTimer->setInterval(config.pendingResponseTimeoutMs);
@@ -273,7 +311,26 @@ struct McpHttpServerTransport::Impl
         }
 
         emit q->messageReceived(msg);
-        writeAckOrQueuedMessages(client);
+        writeAckOrQueuedMessages(client, allowedOrigin);
+    }
+
+    bool isOriginAllowed(const HttpRequest &req) const
+    {
+        if (config.allowAnyOrigin)
+            return true;
+        const QByteArray origin = req.header(QByteArrayView("origin"));
+        if (!config.allowedOrigins.isEmpty())
+            return config.allowedOrigins.contains(QString::fromUtf8(origin));
+        return !hasHeader(req, QByteArrayView("origin")) || isLoopbackOrigin(origin);
+    }
+
+    QByteArray responseOrigin(const HttpRequest &req) const
+    {
+        if (!hasHeader(req, QByteArrayView("origin")))
+            return {};
+        if (config.allowAnyOrigin)
+            return QByteArrayLiteral("*");
+        return req.header(QByteArrayView("origin"));
     }
 
     void endSession()
@@ -293,14 +350,14 @@ struct McpHttpServerTransport::Impl
         sessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
 
-    void writeAckOrQueuedMessages(QTcpSocket *client)
+    void writeAckOrQueuedMessages(QTcpSocket *client, const QByteArray &allowedOrigin)
     {
         if (queuedServerMessages.isEmpty()) {
             writeStatus(
                 client,
                 202,
                 "Accepted",
-                standardResponseHeaders(HeaderList{h("Content-Length", "0")}));
+                standardResponseHeaders(allowedOrigin, HeaderList{h("Content-Length", "0")}));
             client->disconnectFromHost();
             return;
         }
@@ -310,7 +367,7 @@ struct McpHttpServerTransport::Impl
             body.append(sseEventForMessage(m));
         queuedServerMessages.clear();
 
-        writeSseResponse(client, body);
+        writeSseResponse(client, body, allowedOrigin);
         client->disconnectFromHost();
     }
 
@@ -337,34 +394,43 @@ struct McpHttpServerTransport::Impl
         client->flush();
     }
 
-    HeaderList standardResponseHeaders(const HeaderList &extra = {}) const
+    HeaderList standardResponseHeaders(
+        const QByteArray &allowedOrigin, const HeaderList &extra = {}) const
     {
         HeaderList headers;
         headers.append({QByteArray("Mcp-Session-Id"), sessionId.toUtf8()});
-        headers.append(h("Access-Control-Allow-Origin", "*"));
+        if (!allowedOrigin.isEmpty()) {
+            headers.append({QByteArray("Access-Control-Allow-Origin"), allowedOrigin});
+            headers.append(h("Vary", "Origin"));
+        }
         headers.append(h("Cache-Control", "no-store"));
         headers.append(extra);
         return headers;
     }
 
-    void writeSseResponse(QTcpSocket *client, const QByteArray &body)
+    void writeSseResponse(QTcpSocket *client, const QByteArray &body, const QByteArray &allowedOrigin)
     {
-        HeaderList headers = standardResponseHeaders(HeaderList{
-            h("Content-Type", "text/event-stream"),
-            {QByteArray("Content-Length"), QByteArray::number(body.size())},
-        });
+        HeaderList headers = standardResponseHeaders(
+            allowedOrigin,
+            HeaderList{
+                h("Content-Type", "text/event-stream"),
+                {QByteArray("Content-Length"), QByteArray::number(body.size())},
+            });
         writeStatus(client, 200, "OK", headers);
         client->write(body);
         client->flush();
     }
 
-    void writeJsonResponse(QTcpSocket *client, const QJsonObject &message)
+    void writeJsonResponse(
+        QTcpSocket *client, const QJsonObject &message, const QByteArray &allowedOrigin)
     {
         const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
-        HeaderList headers = standardResponseHeaders(HeaderList{
-            h("Content-Type", "application/json"),
-            {QByteArray("Content-Length"), QByteArray::number(body.size())},
-        });
+        HeaderList headers = standardResponseHeaders(
+            allowedOrigin,
+            HeaderList{
+                h("Content-Type", "application/json"),
+                {QByteArray("Content-Length"), QByteArray::number(body.size())},
+            });
         writeStatus(client, 200, "OK", headers);
         client->write(body);
         client->flush();
@@ -456,6 +522,7 @@ void McpHttpServerTransport::send(const QJsonObject &message)
         auto it = m_impl->pendingByRequestId.find(idStr);
         if (it != m_impl->pendingByRequestId.end()) {
             QTcpSocket *client = it.value().socket.data();
+            const QByteArray allowedOrigin = it.value().allowedOrigin;
             if (it.value().timeoutTimer) {
                 it.value().timeoutTimer->stop();
                 it.value().timeoutTimer->deleteLater();
@@ -468,14 +535,14 @@ void McpHttpServerTransport::send(const QJsonObject &message)
             }
 
             if (m_impl->queuedServerMessages.isEmpty()) {
-                m_impl->writeJsonResponse(client, message);
+                m_impl->writeJsonResponse(client, message, allowedOrigin);
             } else {
                 QByteArray body;
                 for (const QJsonObject &m : m_impl->queuedServerMessages)
                     body.append(sseEventForMessage(m));
                 body.append(sseEventForMessage(message));
                 m_impl->queuedServerMessages.clear();
-                m_impl->writeSseResponse(client, body);
+                m_impl->writeSseResponse(client, body, allowedOrigin);
             }
             client->disconnectFromHost();
             return;

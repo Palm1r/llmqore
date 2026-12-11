@@ -12,7 +12,8 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 - `MistralClient` is gone; use `OpenAIClient` with `setProfile(mistralProfile())`.
 - `McpClient::readResource()` and `BaseResourceProvider::readResource()` return `QList<ResourceContents>`: every entry of `contents`, where only the first one used to survive.
 - Subclasses of `BaseClient` and `BaseMessage` move to a new extension surface: `processBufferedBody()`, `streamFraming()` / `processJsonLine()`, `errorAnnotations()`, `recordStopReason()`, `clearDerivedCaches()`.
-- `Rpc::Transport` gains the virtual `abandon(requestId)`, and the layout of `HttpTransportConfig`, `SSEParser`, `McpServer`, `BaseClient` and `BaseMessage` changed.
+- `Rpc::Transport` gains the virtual `abandon(requestId)`, and the layout of `HttpTransportConfig`, `HttpServerConfig`, `SSEParser`, `McpServer`, `BaseClient` and `BaseMessage` changed.
+- `McpHttpServerTransport` refuses browser origins other than loopback ones by default; set `HttpServerConfig::allowedOrigins`, or `allowAnyOrigin` for development, to accept others.
 
 ### Changed
 
@@ -41,5 +42,7 @@ Rebuild against 0.9 and follow [Migrating to 0.9](docs/migration-0.9.md). In sho
 ### Fixed
 
 - Protocol headers (`Accept`, `Content-Type`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Last-Event-ID`, `Cache-Control`) can no longer be overridden from `HttpTransportConfig::headers`; such entries are dropped with one warning.
+- `McpHttpServerTransport` checks `Origin` with its default configuration, so a web page can no longer reach a local server through DNS rebinding, and it answers 400 to an unsupported `MCP-Protocol-Version`.
+- `McpHttpServerTransport` names the allowed origin in `Access-Control-Allow-Origin` instead of sending `*` on every response.
 - The 2024-11-05 transport survives a handler that stops, restarts or deletes it from inside one of its signals.
 - Debug builds assert that a provider handed to `McpClient` or `McpServer` lives on its thread.

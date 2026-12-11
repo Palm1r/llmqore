@@ -20,6 +20,7 @@ struct LLMQORE_EXPORT HttpServerConfig
     quint16 port = 0;
     QString path = QStringLiteral("/mcp");
     QList<QString> allowedOrigins;
+    bool allowAnyOrigin = false;
 
     qint64 maxBodyBytes = 8 * 1024 * 1024;
     qint64 maxHeaderBytes = 32 * 1024;
