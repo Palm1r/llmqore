@@ -784,6 +784,53 @@ TEST_F(McpLoopbackTest, LogMessageNotificationFromServerToClient)
     delete clientTransport;
 }
 
+TEST_F(McpLoopbackTest, LogMessagesBelowTheRequestedLevelAreNotSent)
+{
+    LLMQoreTest::McpPair pair;
+    QStringList received;
+    QObject::connect(
+        pair.client,
+        &McpClient::logMessage,
+        pair.client,
+        [&received](const QString &level, const QString &, const QJsonValue &, const QString &) {
+            received.append(level);
+        });
+    pair.initialize();
+
+    pair.server->sendLogMessage("debug", "test", QJsonValue("hidden by default"));
+    pair.server->sendLogMessage("info", "test", QJsonValue("shown by default"));
+    pumpEventLoop(std::chrono::milliseconds(100));
+    EXPECT_EQ(received, QStringList({"info"}));
+
+    received.clear();
+    waitForVoidFuture(pair.client->setLogLevel("error"));
+    for (const char *level :
+         {"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"}) {
+        pair.server->sendLogMessage(QString::fromLatin1(level), "test", QJsonValue(level));
+    }
+    pumpEventLoop(std::chrono::milliseconds(100));
+    EXPECT_EQ(received, QStringList({"error", "critical", "alert", "emergency"}));
+}
+
+TEST_F(McpLoopbackTest, SetLogLevelRejectsALevelOutsideTheSpecification)
+{
+    LLMQoreTest::McpPair pair;
+    pair.initialize();
+    waitForVoidFuture(pair.client->setLogLevel("warning"));
+
+    QFuture<void> rejected = pair.client->setLogLevel("verbose");
+    try {
+        waitForVoidFuture(rejected);
+        rejected.waitForFinished();
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+    EXPECT_EQ(pair.server->currentLogLevel(), "warning");
+}
+
 TEST_F(McpLoopbackTest, ResourceTemplatesListRoundTrips)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

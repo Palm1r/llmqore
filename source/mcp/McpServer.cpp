@@ -28,6 +28,28 @@ namespace LLMQore::Mcp {
 
 namespace {
 
+constexpr const char *kLogLevelsBySeverity[] = {
+    LogLevel::Debug,
+    LogLevel::Info,
+    LogLevel::Notice,
+    LogLevel::Warning,
+    LogLevel::Error,
+    LogLevel::Critical,
+    LogLevel::Alert,
+    LogLevel::Emergency,
+};
+
+std::optional<int> logSeverity(const QString &level)
+{
+    int severity = 0;
+    for (const char *known : kLogLevelsBySeverity) {
+        if (level == QLatin1String(known))
+            return severity;
+        ++severity;
+    }
+    return std::nullopt;
+}
+
 template<typename Provider, typename Item, typename Run>
 QFuture<QJsonValue> collectListFromProviders(
     QObject *ctx,
@@ -436,6 +458,10 @@ void McpServer::installHandlers()
                 return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(
                     Rpc::ErrorCode::InvalidParams, QStringLiteral("Missing 'level'")));
             }
+            if (!logSeverity(level)) {
+                return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(
+                    Rpc::ErrorCode::InvalidParams, QString("Invalid log level: %1").arg(level)));
+            }
             m_logLevel = level;
             emit logLevelChanged(level);
             return LLMQore::readyFuture<QJsonValue>(QJsonObject{});
@@ -588,6 +614,10 @@ void McpServer::sendLogMessage(
 {
     LLMQORE_ASSERT_OWNING_THREAD();
     if (!m_initialized)
+        return;
+    const std::optional<int> severity = logSeverity(level);
+    const std::optional<int> threshold = logSeverity(m_logLevel);
+    if (severity && threshold && *severity < *threshold)
         return;
     QJsonObject params{
         {"level", level},
