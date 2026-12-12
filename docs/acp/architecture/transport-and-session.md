@@ -23,7 +23,9 @@ back without the response; `JsonRpcSession` fails that request at once with a
 launches a child process, frames stdout with
 [`Rpc::LineFramer`](../../../include/LLMQore/RpcLineFramer.hpp), writes
 `QJsonDocument(...).toJson(Compact) + "\n"`, and surfaces child stderr via its own
-`stderrLine` signal. None of that is MCP-aware.
+`stderrLine` signal. None of that is MCP-aware. When the child exits on its own, or
+fails to start, the transport emits `closed` and keeps the finished `QProcess` for
+inspection through `process()`; the next `start()` launches the program again.
 
 ## Layering
 

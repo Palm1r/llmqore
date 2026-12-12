@@ -31,8 +31,11 @@ StdioClientTransport::~StdioClientTransport()
 
 void StdioClientTransport::start()
 {
-    if (m_process)
-        return;
+    if (m_process) {
+        if (m_process->state() != QProcess::NotRunning)
+            return;
+        discardProcess();
+    }
 
     m_process = new QProcess(this);
     m_process->setProcessEnvironment(m_config.environment);
@@ -93,12 +96,18 @@ void StdioClientTransport::stop()
             m_process->waitForFinished(m_config.killTimeoutMs);
         }
     }
+    discardProcess();
+
+    emit closed();
+}
+
+void StdioClientTransport::discardProcess()
+{
+    m_process->disconnect(this);
     m_process->deleteLater();
     m_process = nullptr;
     m_impl->stdoutCodec.clear();
     m_impl->stderrFramer.clear();
-
-    emit closed();
 }
 
 bool StdioClientTransport::isOpen() const

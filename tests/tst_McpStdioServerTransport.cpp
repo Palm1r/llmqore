@@ -174,7 +174,55 @@ TEST_F(McpStdioServerTransportTest, LifecycleOpenClose)
     EXPECT_EQ(received.size(), 0);
 }
 
+TEST_F(McpStdioServerTransportTest, ClientTransportTriesAgainAfterAFailedStart)
+{
+    Rpc::StdioLaunchConfig cfg;
+    cfg.program = QStringLiteral("llmqore-no-such-program");
+
+    Rpc::StdioClientTransport transport(cfg);
+    QSignalSpy closedSpy(&transport, &Rpc::Transport::closed);
+
+    transport.start();
+    EXPECT_FALSE(transport.isOpen());
+    EXPECT_EQ(closedSpy.size(), 1);
+
+    transport.start();
+    EXPECT_FALSE(transport.isOpen());
+    EXPECT_EQ(closedSpy.size(), 2) << "the second start must launch the program again";
+}
+
 #ifndef Q_OS_WIN
+TEST_F(McpStdioServerTransportTest, ClientTransportRestartsAChildThatExitedOnItsOwn)
+{
+    Rpc::StdioLaunchConfig cfg;
+    cfg.program = QStringLiteral("/bin/cat");
+
+    Rpc::StdioClientTransport transport(cfg);
+    QSignalSpy received(&transport, &Rpc::Transport::messageReceived);
+    QSignalSpy closedSpy(&transport, &Rpc::Transport::closed);
+
+    transport.start();
+    ASSERT_TRUE(transport.isOpen());
+    const qint64 firstPid = transport.process()->processId();
+
+    transport.process()->kill();
+    ASSERT_TRUE(waitForSignal(closedSpy, 1));
+    EXPECT_FALSE(transport.isOpen());
+    ASSERT_NE(transport.process(), nullptr);
+    EXPECT_EQ(transport.process()->exitStatus(), QProcess::CrashExit);
+
+    transport.start();
+    ASSERT_TRUE(transport.isOpen());
+    EXPECT_NE(transport.process()->processId(), firstPid);
+
+    const QJsonObject request{{"jsonrpc", "2.0"}, {"id", "2"}, {"method", "ping"}};
+    transport.send(request);
+    ASSERT_TRUE(waitForSignal(received, 1));
+    EXPECT_EQ(received.at(0).at(0).toJsonObject(), request);
+
+    transport.stop();
+}
+
 TEST_F(McpStdioServerTransportTest, ClientTransportEchoesThroughChildProcess)
 {
     Rpc::StdioLaunchConfig cfg;
