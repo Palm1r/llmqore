@@ -58,8 +58,42 @@ Why route through the host instead of letting the agent touch disk directly:
   Qt Creator's ACP Client does).
 - **`line` / `limit`** let the agent fetch a slice of a large file (1-based line,
   capped line count) without streaming the whole thing.
+- **A missing file** is answered with `-32002` (`Acp::ErrorCode::ResourceNotFound`),
+  as ACP asks; a file that exists but cannot be opened with `-32602`.
 - **Sandboxing.** The provider is the single chokepoint to confine paths to the
-  session `cwd` + `additionalDirectories`.
+  session `cwd` + `additionalDirectories`; see [Session roots](#session-roots).
+
+## Session roots
+
+ACP asks a client to check `fs/*` paths and the terminal `cwd` against the session's
+root set, `cwd` plus `additionalDirectories`, and to deny the request or ask the user
+outside it. `AcpClient` keeps the roots it sent for each session:
+`sessionRoots(sessionId)` returns them, replaced by `loadSession()` and
+`resumeSession()` and forgotten by `closeSession()`.
+
+The default providers enforce the set once they are told where to find it:
+
+```cpp
+QPointer<Acp::AcpClient> owner(client);
+const Acp::SessionRootsLookup roots = [owner](const QString &sessionId) {
+    return owner ? owner->sessionRoots(sessionId) : QStringList();
+};
+fileSystem->setSessionRootsLookup(roots);
+terminals->setSessionRootsLookup(roots);
+```
+
+- A path is checked when the request arrives. Symbolic links and `..` in the part that
+  exists are resolved, the part that does not exist yet is appended to it, and the
+  result is compared with each resolved root component by component, ignoring case on
+  Windows only. A relative path, a dangling link, an unknown session and a session
+  without roots are refused.
+- A refused request is answered with `-32602` (Invalid params), since ACP defines no
+  code for it. The check comes first, so a missing file outside the roots is refused
+  rather than reported as `-32002`.
+- `terminal/create` without a `cwd` runs in the session's `cwd`; a `cwd` outside the
+  roots is refused.
+- Without a lookup nothing is checked. `isInsideSessionRoots(path, roots)` is the same
+  check for a custom provider, which may ask the user instead of refusing.
 
 ## Terminal — `terminal/*`
 
@@ -68,11 +102,14 @@ The heaviest capability. `TerminalManager` (the default `AcpTerminalProvider`) o
 
 | Method | Behavior |
 |---|---|
-| `terminal/create` | spawn `command + args` in `cwd`/`env`, return `terminalId`; begin buffering output up to `outputByteLimit` (ring buffer, set `truncated`) |
+| `terminal/create` | spawn `command + args` in `cwd`/`env`, return `terminalId`; begin buffering output up to `outputByteLimit` (ring buffer, set `truncated`). The oldest bytes go first, and the cut moves forward to the next UTF-8 character, so the kept output may be a few bytes short of the limit but never starts inside a character |
 | `terminal/output` | return current `output`, `truncated`, and `exitStatus` (null while running) |
 | `terminal/wait_for_exit` | resolve when the process exits, with `exitCode`/`signal` |
 | `terminal/kill` | terminate the process, keep the handle (output still readable) |
 | `terminal/release` | drop the handle and free resources |
+
+Every `terminal/*` call that names a `terminalId` the manager does not know, including
+one already released, is answered with `-32002` (`Acp::ErrorCode::ResourceNotFound`).
 
 ```mermaid
 stateDiagram-v2

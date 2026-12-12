@@ -21,6 +21,15 @@ namespace LLMQore::Acp {
 
 namespace {
 
+QStringList rootSet(const QString &cwd, const QStringList &additionalDirectories)
+{
+    QStringList roots;
+    if (!cwd.isEmpty())
+        roots.append(cwd);
+    roots.append(additionalDirectories);
+    return roots;
+}
+
 ToolCall mergeToolCall(ToolCall base, const ToolCall &upd)
 {
     if (!upd.toolCallId.isEmpty())
@@ -115,6 +124,11 @@ QFuture<InitializeResult> AcpClient::connectAndInitialize(std::chrono::milliseco
         });
 }
 
+QStringList AcpClient::sessionRoots(const QString &sessionId) const
+{
+    return m_sessions.value(sessionId).roots;
+}
+
 QFuture<void> AcpClient::authenticate(const QString &methodId, std::chrono::milliseconds timeout)
 {
     return LLMQore::compat(m_peer->requestUngated(
@@ -129,19 +143,22 @@ QFuture<NewSessionResult> AcpClient::newSession(
 {
     return LLMQore::compat(
                m_peer->request(QLatin1String(Method::NewSession), params.toJson(), timeout))
-        .then(this, [this](const QJsonValue &v) -> NewSessionResult {
-            NewSessionResult r = NewSessionResult::fromJson(v.toObject());
-            if (!r.sessionId.isEmpty() && !m_sessions.contains(r.sessionId))
-                m_sessions.insert(r.sessionId, SessionState{});
-            return r;
-        });
+        .then(
+            this,
+            [this, roots = rootSet(params.cwd, params.additionalDirectories)](
+                const QJsonValue &v) -> NewSessionResult {
+                NewSessionResult r = NewSessionResult::fromJson(v.toObject());
+                if (!r.sessionId.isEmpty())
+                    m_sessions[r.sessionId].roots = roots;
+                return r;
+            });
 }
 
 QFuture<NewSessionResult> AcpClient::loadSession(
     const LoadSessionParams &params, std::chrono::milliseconds timeout)
 {
-    if (!params.sessionId.isEmpty() && !m_sessions.contains(params.sessionId))
-        m_sessions.insert(params.sessionId, SessionState{});
+    if (!params.sessionId.isEmpty())
+        m_sessions[params.sessionId].roots = rootSet(params.cwd, params.additionalDirectories);
     return LLMQore::compat(
                m_peer->request(QLatin1String(Method::LoadSession), params.toJson(), timeout))
         .then(this, [](const QJsonValue &v) -> NewSessionResult {
@@ -154,11 +171,16 @@ QFuture<NewSessionResult> AcpClient::resumeSession(
 {
     return LLMQore::compat(
                m_peer->request(QLatin1String(Method::ResumeSession), params.toJson(), timeout))
-        .then(this, [this, sessionId = params.sessionId](const QJsonValue &v) -> NewSessionResult {
-            if (!sessionId.isEmpty() && !m_sessions.contains(sessionId))
-                m_sessions.insert(sessionId, SessionState{});
-            return NewSessionResult::fromJson(v.toObject());
-        });
+        .then(
+            this,
+            [this,
+             sessionId = params.sessionId,
+             roots = rootSet(params.cwd, params.additionalDirectories)](
+                const QJsonValue &v) -> NewSessionResult {
+                if (!sessionId.isEmpty())
+                    m_sessions[sessionId].roots = roots;
+                return NewSessionResult::fromJson(v.toObject());
+            });
 }
 
 QFuture<ListSessionsResult> AcpClient::listSessions(

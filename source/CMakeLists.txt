@@ -128,6 +128,7 @@ target_sources(LLMQore PRIVATE
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpPermissionProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpFileSystemProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpTerminalProvider.hpp
+    ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpSessionRoots.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpClient.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/CallbackPermissionProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/DefaultFileSystemProvider.hpp
@@ -136,6 +137,7 @@ target_sources(LLMQore PRIVATE
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpAgentRegistry.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/acp/AcpTypes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/acp/AcpClient.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/acp/AcpSessionRoots.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/acp/DefaultFileSystemProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/acp/TerminalManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/acp/AcpAgentConfig.cpp

@@ -5,6 +5,7 @@
 
 #include <QHash>
 
+#include <LLMQore/AcpSessionRoots.hpp>
 #include <LLMQore/AcpTerminalProvider.hpp>
 #include <LLMQore/LLMQore_global.h>
 
@@ -16,6 +17,8 @@ class LLMQORE_EXPORT TerminalManager : public AcpTerminalProvider
 public:
     explicit TerminalManager(QObject *parent = nullptr);
     ~TerminalManager() override;
+
+    void setSessionRootsLookup(SessionRootsLookup lookup);
 
     QFuture<CreateTerminalResult> createTerminal(const CreateTerminalParams &params) override;
     QFuture<TerminalOutputResult> terminalOutput(
@@ -31,6 +34,7 @@ private:
     void appendOutput(Terminal *t, const QByteArray &data);
 
     QHash<QString, Terminal *> m_terminals;
+    SessionRootsLookup m_sessionRoots;
     int m_nextId = 1;
 };
 

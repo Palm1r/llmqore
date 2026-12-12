@@ -7,6 +7,7 @@
 #include <QProcessEnvironment>
 #include <QPromise>
 
+#include <LLMQore/AcpTypes.hpp>
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
@@ -27,12 +28,26 @@ struct TerminalManager::Terminal
 
 namespace {
 
+constexpr unsigned char kUtf8ContinuationMask = 0xC0;
+constexpr unsigned char kUtf8ContinuationBits = 0x80;
+
+bool isUtf8Continuation(char byte)
+{
+    return (static_cast<unsigned char>(byte) & kUtf8ContinuationMask) == kUtf8ContinuationBits;
+}
+
 WaitForTerminalExitResult exitResult(std::optional<int> exitCode, const QString &signal)
 {
     WaitForTerminalExitResult r;
     r.exitCode = exitCode;
     r.signal = signal;
     return r;
+}
+
+Rpc::RemoteError unknownTerminal(const QString &terminalId)
+{
+    return Rpc::RemoteError(
+        ErrorCode::ResourceNotFound, QString("Unknown terminalId: %1").arg(terminalId));
 }
 
 } // namespace
@@ -52,13 +67,21 @@ TerminalManager::~TerminalManager()
     qDeleteAll(m_terminals);
 }
 
+void TerminalManager::setSessionRootsLookup(SessionRootsLookup lookup)
+{
+    m_sessionRoots = std::move(lookup);
+}
+
 void TerminalManager::appendOutput(Terminal *t, const QByteArray &data)
 {
     if (data.isEmpty())
         return;
     t->output.append(data);
     if (t->byteLimit > 0 && t->output.size() > t->byteLimit) {
-        t->output = t->output.right(static_cast<int>(t->byteLimit));
+        auto start = t->output.size() - static_cast<decltype(t->output.size())>(t->byteLimit);
+        while (start < t->output.size() && isUtf8Continuation(t->output.at(start)))
+            ++start;
+        t->output.remove(0, start);
         t->truncated = true;
     }
 }
@@ -83,6 +106,18 @@ void TerminalManager::onFinished(Terminal *t, int exitCode, int exitStatus)
 
 QFuture<CreateTerminalResult> TerminalManager::createTerminal(const CreateTerminalParams &params)
 {
+    QString cwd = params.cwd;
+    if (m_sessionRoots) {
+        const QStringList roots = m_sessionRoots(params.sessionId);
+        if (cwd.isEmpty() && !roots.isEmpty())
+            cwd = roots.first();
+        if (!isInsideSessionRoots(cwd, roots)) {
+            return LLMQore::failedFuture<CreateTerminalResult>(Rpc::RemoteError(
+                Rpc::ErrorCode::InvalidParams,
+                QString("Working directory is outside the session's roots: %1").arg(cwd)));
+        }
+    }
+
     const QString id = QStringLiteral("term-%1").arg(m_nextId++);
 
     auto *terminal = new Terminal();
@@ -98,8 +133,8 @@ QFuture<CreateTerminalResult> TerminalManager::createTerminal(const CreateTermin
         env.insert(e.name, e.value);
     process->setProcessEnvironment(env);
 
-    if (!params.cwd.isEmpty())
-        process->setWorkingDirectory(params.cwd);
+    if (!cwd.isEmpty())
+        process->setWorkingDirectory(cwd);
 
     Terminal *raw = terminal;
     connect(process, &QProcess::readyReadStandardOutput, this, [this, raw, process]() {
@@ -127,9 +162,7 @@ QFuture<TerminalOutputResult> TerminalManager::terminalOutput(
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::failedFuture<TerminalOutputResult>(Rpc::RemoteError(
-            Rpc::ErrorCode::InvalidParams,
-            QString("Unknown terminalId: %1").arg(terminalId)));
+        return LLMQore::failedFuture<TerminalOutputResult>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     TerminalOutputResult r;
@@ -149,9 +182,7 @@ QFuture<WaitForTerminalExitResult> TerminalManager::waitForExit(
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::failedFuture<WaitForTerminalExitResult>(Rpc::RemoteError(
-            Rpc::ErrorCode::InvalidParams,
-            QString("Unknown terminalId: %1").arg(terminalId)));
+        return LLMQore::failedFuture<WaitForTerminalExitResult>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     if (t->finished)
@@ -166,11 +197,12 @@ QFuture<WaitForTerminalExitResult> TerminalManager::waitForExit(
 QFuture<void> TerminalManager::killTerminal(const QString &, const QString &terminalId)
 {
     auto it = m_terminals.find(terminalId);
-    if (it != m_terminals.end()) {
-        Terminal *t = it.value();
-        if (t->process && t->process->state() != QProcess::NotRunning)
-            t->process->kill();
-    }
+    if (it == m_terminals.end())
+        return LLMQore::failedFuture<void>(unknownTerminal(terminalId));
+
+    Terminal *t = it.value();
+    if (t->process && t->process->state() != QProcess::NotRunning)
+        t->process->kill();
     return LLMQore::readyFuture();
 }
 
@@ -178,7 +210,7 @@ QFuture<void> TerminalManager::releaseTerminal(const QString &, const QString &t
 {
     auto it = m_terminals.find(terminalId);
     if (it == m_terminals.end())
-        return LLMQore::readyFuture();
+        return LLMQore::failedFuture<void>(unknownTerminal(terminalId));
 
     Terminal *t = it.value();
     m_terminals.erase(it);
