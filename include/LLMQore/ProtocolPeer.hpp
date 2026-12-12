@@ -68,6 +68,8 @@ public:
     void warnOnUnknownVersion(
         const QString &negotiated, const QStringList &known, const QLoggingCategory &log);
 
+    void requireKnownVersion(const QString &negotiated, const QStringList &known);
+
 signals:
     void errorOccurred(const QString &error);
     void closed();

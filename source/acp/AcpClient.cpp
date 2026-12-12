@@ -107,8 +107,7 @@ QFuture<InitializeResult> AcpClient::connectAndInitialize(std::chrono::milliseco
                m_peer->handshake(QLatin1String(Method::Initialize), params.toJson(), timeout))
         .then(this, [this](const QJsonValue &v) -> InitializeResult {
             InitializeResult r = InitializeResult::fromJson(v.toObject());
-            m_peer->warnOnUnknownVersion(
-                QString::number(r.protocolVersion), knownProtocolVersions(), llmAcpLog());
+            m_peer->requireKnownVersion(QString::number(r.protocolVersion), knownProtocolVersions());
             m_initResult = r;
             emit initialized(r);
             return r;

@@ -7,7 +7,6 @@
 #include <LLMQore/BaseElicitationProvider.hpp>
 #include <LLMQore/BaseRootsProvider.hpp>
 #include <LLMQore/FutureUtils.hpp>
-#include <LLMQore/Log.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 #include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/ProtocolPeer.hpp>
@@ -263,9 +262,9 @@ QFuture<InitializeResult> McpClient::connectAndInitialize(std::chrono::milliseco
 
     return LLMQore::compat(m_peer->handshake(QLatin1String(Method::Initialize), params, timeout))
         .then(this, [this](const QJsonValue &result) {
-            m_initResult = InitializeResult::fromJson(result.toObject());
-            m_peer->warnOnUnknownVersion(
-                m_initResult.protocolVersion, knownProtocolVersions(), llmMcpLog());
+            const InitializeResult initResult = InitializeResult::fromJson(result.toObject());
+            m_peer->requireKnownVersion(initResult.protocolVersion, knownProtocolVersions());
+            m_initResult = initResult;
 
             m_peer->notify(QLatin1String(Method::Initialized));
             emit initialized(m_initResult);

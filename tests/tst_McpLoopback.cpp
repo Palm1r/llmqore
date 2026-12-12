@@ -572,6 +572,64 @@ TEST_F(McpLoopbackTest, FullHandshakeListAndCallTool)
     delete clientTransport;
 }
 
+TEST_F(McpLoopbackTest, CallingAnUnknownToolFailsWithInvalidParams)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addTool(new EchoTool(pair.server));
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->callTool("missing", QJsonObject{}));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+}
+
+TEST_F(McpLoopbackTest, AnUnsupportedVersionFromTheServerFailsInitializeAndCloses)
+{
+    int initializedNotifications = 0;
+    int initializedSignals = 0;
+    LLMQoreTest::McpPair pair;
+    pair.server->session()
+        ->setRequestHandler(QLatin1String(Method::Initialize), [](const QJsonObject &) {
+            InitializeResult result;
+            result.protocolVersion = QStringLiteral("2099-01-01");
+            result.serverInfo = {"future-server", "9.9.9"};
+            return LLMQore::readyFuture<QJsonValue>(result.toJson());
+        });
+    pair.server->session()->setNotificationHandler(
+        QLatin1String(Method::Initialized),
+        [&initializedNotifications](const QJsonObject &) { ++initializedNotifications; });
+
+    QSignalSpy errors(pair.client, &McpClient::errorOccurred);
+    QSignalSpy disconnected(pair.client, &McpClient::disconnected);
+    QObject::connect(pair.client, &McpClient::initialized, pair.client, [&initializedSignals]() {
+        ++initializedSignals;
+    });
+
+    try {
+        pair.initialize();
+        FAIL() << "Expected Rpc::ProtocolError";
+    } catch (const Rpc::ProtocolError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("2099-01-01")) << e.what();
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+
+    EXPECT_FALSE(pair.client->isInitialized());
+    EXPECT_FALSE(pair.clientTransport->isOpen());
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_TRUE(errors.first().first().toString().contains("2099-01-01"));
+    EXPECT_EQ(disconnected.size(), 1);
+    EXPECT_EQ(initializedSignals, 0);
+
+    pumpEventLoop(std::chrono::milliseconds(50));
+    EXPECT_EQ(initializedNotifications, 0);
+}
+
 TEST_F(McpLoopbackTest, AddMcpClientRegistersToolsInToolsManager)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

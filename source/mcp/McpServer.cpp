@@ -234,7 +234,7 @@ void McpServer::installHandlers()
             LLMQore::BaseTool *tool = findTool(name);
             if (!tool) {
                 return LLMQore::failedFuture<QJsonValue>(Rpc::RemoteError(
-                    Rpc::ErrorCode::MethodNotFound, QString("Tool not found: %1").arg(name)));
+                    Rpc::ErrorCode::InvalidParams, QString("Tool not found: %1").arg(name)));
             }
 
             return LLMQore::compat(tool->executeAsync(args))
