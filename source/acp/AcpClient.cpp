@@ -3,6 +3,7 @@
 
 #include <LLMQore/AcpClient.hpp>
 
+#include <limits>
 #include <memory>
 
 #include <QJsonArray>
@@ -103,14 +104,22 @@ QFuture<InitializeResult> AcpClient::connectAndInitialize(std::chrono::milliseco
     params.clientCapabilities = clientCapabilities();
     params.clientInfo = m_clientInfo;
 
-    return LLMQore::compat(
-               m_peer->handshake(QLatin1String(Method::Initialize), params.toJson(), timeout))
-        .then(this, [this](const QJsonValue &v) -> InitializeResult {
-            InitializeResult r = InitializeResult::fromJson(v.toObject());
-            m_peer->requireKnownVersion(QString::number(r.protocolVersion), knownProtocolVersions());
-            m_initResult = r;
-            emit initialized(r);
-            return r;
+    return m_peer->handshakeAs<InitializeResult>(
+        QLatin1String(Method::Initialize),
+        params.toJson(),
+        timeout,
+        [this](const QJsonValue &result) {
+            const auto reply = result.toObject();
+            const int version = reply.value("protocolVersion").toInt(-1);
+            const bool valid = version >= 0 && version <= (std::numeric_limits<quint16>::max)();
+            const QString negotiated
+                = valid ? QString::number(version) : QStringLiteral("<invalid>");
+            m_peer->requireKnownVersion(negotiated, knownProtocolVersions());
+            return InitializeResult::fromJson(reply);
+        },
+        [this](const InitializeResult &result) {
+            m_initResult = result;
+            emit initialized(result);
         });
 }
 

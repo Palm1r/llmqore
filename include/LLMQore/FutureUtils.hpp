@@ -191,6 +191,41 @@ void resolveFailure(
 }
 
 template<typename T>
+QFuture<T> takeFinishedFuture(QFutureWatcher<T> *watcher)
+{
+    const auto finished = watcher->future();
+    watcher->setParent(nullptr);
+    watcher->deleteLater();
+    return finished;
+}
+
+template<typename T, typename F>
+auto futureOnFinished(QObject *context, const QFuture<T> &future, F &&fn)
+    -> QFuture<std::decay_t<std::invoke_result_t<F, const QFuture<T> &>>>
+{
+    using Result = std::decay_t<std::invoke_result_t<F, const QFuture<T> &>>;
+    auto promise = std::make_shared<QPromise<Result>>();
+    promise->start();
+
+    auto *watcher = new QFutureWatcher<T>(context);
+    QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher,
+                     [watcher, promise, fn = std::forward<F>(fn)]() mutable {
+                         const auto finished = takeFinishedFuture(watcher);
+                         try {
+                             if constexpr (std::is_void_v<Result>)
+                                 fn(finished);
+                             else
+                                 promise->addResult(fn(finished));
+                         } catch (...) {
+                             promise->setException(std::current_exception());
+                         }
+                         promise->finish();
+                     });
+    watcher->setFuture(future);
+    return promise->future();
+}
+
+template<typename T>
 class FutureCompat
 {
 public:
@@ -204,6 +239,14 @@ public:
     {
         return FutureCompat<std::decay_t<std::invoke_result_t<F, const T &>>>(
             LLMQore::futureThen(context, m_future, std::forward<F>(fn)));
+    }
+
+    template<typename F>
+    auto onFinished(QObject *context, F &&fn) const
+        -> FutureCompat<std::decay_t<std::invoke_result_t<F, const QFuture<T> &>>>
+    {
+        return FutureCompat<std::decay_t<std::invoke_result_t<F, const QFuture<T> &>>>(
+            futureOnFinished(context, m_future, std::forward<F>(fn)));
     }
 
     template<typename F>
@@ -265,60 +308,21 @@ template<typename T, typename F>
 auto futureThen(QObject *context, const QFuture<T> &future, F &&fn)
     -> QFuture<std::decay_t<std::invoke_result_t<F, const T &>>>
 {
-    using Result = std::decay_t<std::invoke_result_t<F, const T &>>;
-    auto promise = std::make_shared<QPromise<Result>>();
-    promise->start();
-
-    auto *watcher = new QFutureWatcher<T>(context);
-    QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher,
-                     [watcher, promise, fn = std::forward<F>(fn)]() mutable {
-                         try {
-                             if constexpr (std::is_void_v<Result>) {
-                                 fn(detail::futureResultOrRethrow(watcher->future()));
-                                 promise->finish();
-                             } else {
-                                 promise->addResult(
-                                     fn(detail::futureResultOrRethrow(watcher->future())));
-                                 promise->finish();
-                             }
-                         } catch (...) {
-                             promise->setException(std::current_exception());
-                             promise->finish();
-                         }
-                         watcher->deleteLater();
-                     });
-    watcher->setFuture(future);
-    return promise->future();
+    return detail::futureOnFinished(
+        context, future, [fn = std::forward<F>(fn)](const QFuture<T> &finished) mutable {
+            return fn(detail::futureResultOrRethrow(finished));
+        });
 }
 
 template<typename F>
 auto futureThen(QObject *context, const QFuture<void> &future, F &&fn)
     -> QFuture<std::decay_t<std::invoke_result_t<F>>>
 {
-    using Result = std::decay_t<std::invoke_result_t<F>>;
-    auto promise = std::make_shared<QPromise<Result>>();
-    promise->start();
-
-    auto *watcher = new QFutureWatcher<void>(context);
-    QObject::connect(watcher, &QFutureWatcher<void>::finished, watcher,
-                     [watcher, promise, fn = std::forward<F>(fn)]() mutable {
-                         try {
-                             detail::futureResultOrRethrow(watcher->future());
-                             if constexpr (std::is_void_v<Result>) {
-                                 fn();
-                                 promise->finish();
-                             } else {
-                                 promise->addResult(fn());
-                                 promise->finish();
-                             }
-                         } catch (...) {
-                             promise->setException(std::current_exception());
-                             promise->finish();
-                         }
-                         watcher->deleteLater();
-                     });
-    watcher->setFuture(future);
-    return promise->future();
+    return detail::futureOnFinished(
+        context, future, [fn = std::forward<F>(fn)](const QFuture<void> &finished) mutable {
+            detail::futureResultOrRethrow(finished);
+            return fn();
+        });
 }
 
 template<typename T, typename F>
@@ -330,18 +334,18 @@ QFuture<T> futureOnFailed(QObject *context, const QFuture<T> &future, F &&fn)
     auto *watcher = new QFutureWatcher<T>(context);
     QObject::connect(watcher, &QFutureWatcher<T>::finished, watcher,
                      [watcher, promise, fn = std::forward<F>(fn)]() mutable {
+                         const auto finished = detail::takeFinishedFuture(watcher);
                          try {
                              if constexpr (std::is_void_v<T>) {
-                                 detail::futureResultOrRethrow(watcher->future());
+                                 detail::futureResultOrRethrow(finished);
                                  promise->finish();
                              } else {
-                                 promise->addResult(detail::futureResultOrRethrow(watcher->future()));
+                                 promise->addResult(detail::futureResultOrRethrow(finished));
                                  promise->finish();
                              }
                          } catch (...) {
                              detail::resolveFailure(promise, fn, std::current_exception());
                          }
-                         watcher->deleteLater();
                      });
     watcher->setFuture(future);
     return promise->future();

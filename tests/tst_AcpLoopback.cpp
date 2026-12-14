@@ -169,6 +169,31 @@ TEST_F(AcpLoopbackTest, AnUnsupportedVersionFromTheAgentFailsInitializeAndCloses
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, InitializeRequiresAnIntegerProtocolVersionInTheReply)
+{
+    const QList<QJsonValue> versions{
+        QJsonValue::Undefined, QJsonValue::Null, "42", "1", true, 1.5, -1, 65536, 4294967297.0};
+    for (const QJsonValue &version : versions) {
+        SCOPED_TRACE(version.toVariant().toString().toStdString());
+        QObject owner;
+        auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair(&owner);
+        FakeAgent agent(serverTransport);
+        QJsonObject reply = agent.initResult.toJson();
+        reply.insert("protocolVersion", version);
+        agent.session()->setRequestHandler(
+            QLatin1String(Method::Initialize),
+            [reply](const QJsonObject &) { return resolvedJson(reply); });
+        serverTransport->start();
+
+        AcpClient client(clientTransport);
+        QSignalSpy errors(&client, &AcpClient::errorOccurred);
+        EXPECT_THROW(waitForFuture(client.connectAndInitialize()), Rpc::ProtocolError);
+        EXPECT_FALSE(client.isInitialized());
+        EXPECT_FALSE(clientTransport->isOpen());
+        EXPECT_EQ(errors.size(), 1);
+    }
+}
+
 TEST_F(AcpLoopbackTest, ClientAdvertisesCapabilitiesFromProviders)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

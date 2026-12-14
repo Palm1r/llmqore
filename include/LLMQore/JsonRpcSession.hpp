@@ -99,6 +99,9 @@ private slots:
     void onTransportClosed();
 
 private:
+    friend class ProtocolPeer;
+
+    quintptr resetConnection();
     QString allocateId();
 
     CancellableRequest sendRequestImpl(

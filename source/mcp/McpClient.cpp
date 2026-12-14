@@ -260,15 +260,23 @@ QFuture<InitializeResult> McpClient::connectAndInitialize(std::chrono::milliseco
         {"clientInfo", m_clientInfo.toJson()},
     };
 
-    return LLMQore::compat(m_peer->handshake(QLatin1String(Method::Initialize), params, timeout))
-        .then(this, [this](const QJsonValue &result) {
-            const InitializeResult initResult = InitializeResult::fromJson(result.toObject());
-            m_peer->requireKnownVersion(initResult.protocolVersion, knownProtocolVersions());
-            m_initResult = initResult;
-
+    return m_peer->handshakeAs<InitializeResult>(
+        QLatin1String(Method::Initialize),
+        params,
+        timeout,
+        [this](const QJsonValue &result) {
+            const auto reply = result.toObject();
+            m_peer->requireKnownVersion(
+                reply.value("protocolVersion").toString(), knownProtocolVersions());
+            return InitializeResult::fromJson(reply);
+        },
+        [this](const InitializeResult &result) {
+            m_initResult = result;
+            const QPointer<McpClient> client(this);
             m_peer->notify(QLatin1String(Method::Initialized));
-            emit initialized(m_initResult);
-            return m_initResult;
+            if (!client || !m_peer->isInitialized())
+                throw Rpc::TransportError(QStringLiteral("Disconnected during initialize"));
+            emit initialized(result);
         });
 }
 

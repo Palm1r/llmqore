@@ -6,6 +6,7 @@
 #include <chrono>
 #include <functional>
 #include <type_traits>
+#include <utility>
 
 #include <QFuture>
 #include <QJsonObject>
@@ -46,6 +47,14 @@ public:
         const QJsonObject &params,
         std::chrono::milliseconds timeout);
 
+    template<typename Result, typename Decode, typename Ready>
+    QFuture<Result> handshakeAs(
+        const QString &method,
+        const QJsonObject &params,
+        std::chrono::milliseconds timeout,
+        Decode decode,
+        Ready ready);
+
     QFuture<QJsonValue> request(
         const QString &method,
         const QJsonObject &params = {},
@@ -75,6 +84,8 @@ signals:
     void closed();
 
 private:
+    QJsonValue handshakeResult(quintptr generation, const QFuture<QJsonValue> &response);
+
     template<typename T>
     QFuture<QJsonValue> asJsonFuture(QFuture<T> future);
 
@@ -82,6 +93,40 @@ private:
     JsonRpcSession *m_session = nullptr;
     bool m_initialized = false;
 };
+
+template<typename Result, typename Decode, typename Ready>
+QFuture<Result> ProtocolPeer::handshakeAs(
+    const QString &method,
+    const QJsonObject &params,
+    std::chrono::milliseconds timeout,
+    Decode decode,
+    Ready ready)
+{
+    if (!m_transport)
+        return LLMQore::failedFuture<Result>(TransportError(QStringLiteral("No transport")));
+    const QPointer<ProtocolPeer> peer(this);
+    m_initialized = false;
+    const auto generation = m_session->resetConnection();
+    open();
+    if (!peer || generation != m_session->m_connectionGeneration)
+        return LLMQore::failedFuture<Result>(TransportError(QStringLiteral("Transport closed")));
+
+    const auto response = m_session->sendRequest(method, params, timeout);
+    if (!peer)
+        return LLMQore::failedFuture<Result>(TransportError(QStringLiteral("Peer destroyed")));
+
+    return LLMQore::compat(response).onFinished(
+        this,
+        [peer, generation, decode = std::move(decode), ready = std::move(ready)](
+            const QFuture<QJsonValue> &finished) {
+            Result result = decode(peer->handshakeResult(generation, finished));
+            if (!peer || generation != peer->m_session->m_connectionGeneration)
+                throw TransportError(QStringLiteral("Handshake superseded"));
+            peer->m_initialized = true;
+            ready(result);
+            return result;
+        });
+}
 
 template<typename T>
 QFuture<QJsonValue> ProtocolPeer::asJsonFuture(QFuture<T> future)

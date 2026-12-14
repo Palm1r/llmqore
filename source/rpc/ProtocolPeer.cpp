@@ -51,23 +51,30 @@ void ProtocolPeer::close()
 QFuture<QJsonValue> ProtocolPeer::handshake(
     const QString &method, const QJsonObject &params, std::chrono::milliseconds timeout)
 {
-    if (!m_transport)
-        return LLMQore::failedFuture<QJsonValue>(TransportError(QStringLiteral("No transport")));
+    return handshakeAs<QJsonValue>(
+        method,
+        params,
+        timeout,
+        [](const QJsonValue &result) { return result; },
+        [](const QJsonValue &) {});
+}
 
-    open();
+QJsonValue ProtocolPeer::handshakeResult(
+    quintptr generation, const QFuture<QJsonValue> &response)
+{
+    if (generation != m_session->m_connectionGeneration)
+        throw TransportError(QStringLiteral("Connection closed or handshake superseded"));
 
-    return LLMQore::compat(m_session->sendRequest(method, params, timeout))
-        .then(
-            this,
-            [this](const QJsonValue &result) {
-                m_initialized = true;
-                return result;
-            })
-        .onFailed(this, [this](const std::exception &e) -> QJsonValue {
-            const QString message = QString::fromUtf8(e.what());
-            emit errorOccurred(message);
-            throw JsonRpcException(message);
-        });
+    try {
+        const QJsonValue result = LLMQore::detail::futureResultOrRethrow(response);
+        if (!m_transport || !m_transport->isOpen())
+            throw TransportError(QStringLiteral("Transport closed during handshake"));
+        return result;
+    } catch (const std::exception &e) {
+        const QString message = QString::fromUtf8(e.what());
+        emit errorOccurred(message);
+        throw JsonRpcException(message);
+    }
 }
 
 QFuture<QJsonValue> ProtocolPeer::request(

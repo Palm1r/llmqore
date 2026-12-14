@@ -68,11 +68,22 @@ flowchart LR
 
 2. **Guarded method** — all initialized-only operations go through an initialization check first.
 
-3. **Typed failure recovery** — used by handshake and remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
+3. **Typed failure recovery** — used by remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
 
 4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
 
 5. **Sequential try-each** — McpServer tries providers one at a time until one returns a result. Heap-allocated shared state with recursive chaining. Used for `resources/read`, `prompts/get`.
+
+## Completing a handshake
+
+`ProtocolPeer::handshakeAs` checks the connection generation before decoding the
+reply. The client validates the version during decoding. Only a successful decode
+on the same connection enables gated requests and invokes the ready callback.
+The callback receives a local result that also becomes the value of the future.
+
+The future helpers detach a finished watcher from its context and schedule its
+deletion before calling application code. A direct signal handler can destroy the
+client during that callback while the helper still completes the returned future.
 
 ## Rules for new code
 
