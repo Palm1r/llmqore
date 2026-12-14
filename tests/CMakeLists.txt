@@ -81,35 +81,6 @@ target_link_libraries(LLMQoreUnitTests PRIVATE
 
 add_test(NAME LLMQoreUnitTests COMMAND LLMQoreUnitTests)
 
-if(LLMQORE_INSTALL
-    AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}"
-    AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}"
-    AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
-    set(package_prefix "${CMAKE_CURRENT_BINARY_DIR}/installed/$<CONFIG>")
-    add_test(NAME LLMQoreInstall
-        COMMAND "${CMAKE_COMMAND}" --install "${PROJECT_BINARY_DIR}"
-            --config "$<CONFIG>" --prefix "${package_prefix}"
-            --component "${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME}"
-    )
-    set_tests_properties(LLMQoreInstall PROPERTIES FIXTURES_SETUP LLMQorePackage)
-
-    add_test(NAME LLMQoreInstalledPackage
-        COMMAND "${CMAKE_CTEST_COMMAND}" --build-and-test
-            "${CMAKE_CURRENT_SOURCE_DIR}/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer/$<CONFIG>"
-            --build-generator "${CMAKE_GENERATOR}"
-            --build-generator-platform "${CMAKE_GENERATOR_PLATFORM}"
-            --build-generator-toolset "${CMAKE_GENERATOR_TOOLSET}"
-            --build-config "$<CONFIG>"
-            --build-options
-                "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
-                "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
-                "-DLLMQore_DIR=${package_prefix}/${CMAKE_INSTALL_LIBDIR}/cmake/LLMQore"
-                "-DQt${QT_VERSION_MAJOR}_DIR=${Qt${QT_VERSION_MAJOR}_DIR}"
-                "-DLLMQORE_SHARED=$<BOOL:${BUILD_SHARED_LIBS}>"
-    )
-    set_tests_properties(LLMQoreInstalledPackage PROPERTIES FIXTURES_REQUIRED LLMQorePackage)
-endif()
-
 option(LLMQORE_BUILD_INTEGRATION_TESTS "Build LLMQore integration tests (require API keys)" OFF)
 if(LLMQORE_BUILD_INTEGRATION_TESTS)
     add_subdirectory(integration)

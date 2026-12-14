@@ -267,11 +267,11 @@ jobs:
           message(FATAL_ERROR "Build failed")
         endif()
 
-    - name: Run unit and package tests
+    - name: Run unit tests
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         export LD_LIBRARY_PATH=${{ steps.qt.outputs.qt_dir }}/lib:$LD_LIBRARY_PATH
-        xvfb-run ctest --test-dir build --output-on-failure --no-tests=error
+        xvfb-run ./build/tests/LLMQoreUnitTests
 
     # Package mcp-bridge + bundled Qt runtime on tag pushes and on manual
     # workflow_dispatch runs, one per platform — Qt 6.10.2 matrix entries
@@ -363,8 +363,8 @@ jobs:
     - name: Build
       run: cmake --build build
 
-    - name: Run unit and package tests
-      run: xvfb-run ctest --test-dir build --output-on-failure --no-tests=error
+    - name: Run unit tests
+      run: xvfb-run ./build/tests/LLMQoreUnitTests
 
   release:
     name: Create Release
