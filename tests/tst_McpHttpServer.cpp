@@ -972,6 +972,31 @@ TEST_F(McpHttpServerTest, LatestSpecSendsTheNegotiatedProtocolVersion)
         << "a new session negotiates again";
 }
 
+TEST_F(McpHttpServerTest, ARejectedVersionIsNeverUsedForListeningOrSessionCleanup)
+{
+    FakeHttpTransport http;
+    HttpTransportConfig cfg;
+    cfg.endpoint = QUrl("https://mcp.local/mcp");
+    McpStreamableHttpTransport transport(cfg, &http);
+    McpClient client(&transport);
+    const auto init = client.connectAndInitialize();
+    ASSERT_EQ(http.streamCount(), 1);
+    const QJsonObject reply{
+        {"jsonrpc", "2.0"},
+        {"id", http.streamRequest(0).payload().value("id")},
+        {"result", QJsonObject{{"protocolVersion", "2099-01-01"}}},
+    };
+    http.respondToLastStream(200, compact(reply), sessionHeaders("sess-42"));
+
+    EXPECT_THROW(waitForFuture(init), Rpc::ProtocolError);
+    EXPECT_EQ(http.streamCount(), 1);
+    ASSERT_EQ(http.bufferedCount(), 1);
+    const auto cleanup = http.bufferedRequest(0);
+    EXPECT_EQ(cleanup.verb, QByteArray("DELETE"));
+    EXPECT_EQ(cleanup.header("Mcp-Session-Id"), QByteArray("sess-42"));
+    EXPECT_FALSE(cleanup.request.hasRawHeader("MCP-Protocol-Version"));
+}
+
 TEST_F(McpHttpServerTest, LatestSpecOpensAListenStreamOnceInitialized)
 {
     FakeHttpTransport http;

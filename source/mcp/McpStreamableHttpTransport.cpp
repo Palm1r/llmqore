@@ -21,6 +21,7 @@
 #include <LLMQore/HttpTransport.hpp>
 #include <LLMQore/HttpTransportError.hpp>
 #include <LLMQore/Log.hpp>
+#include <LLMQore/McpTypes.hpp>
 #include <LLMQore/SSEParser.hpp>
 
 #include "McpHttpCommon.hpp"
@@ -337,7 +338,7 @@ struct McpStreamableHttpTransport::Impl
             if (exchange.message.value("method").toString() == QLatin1String("initialize")) {
                 const QString version
                     = reply.value("result").toObject().value("protocolVersion").toString();
-                if (!version.isEmpty()) {
+                if (knownProtocolVersions().contains(version)) {
                     protocolVersion = version;
                     openListenStream();
                 }
