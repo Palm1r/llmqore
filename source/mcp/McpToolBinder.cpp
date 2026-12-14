@@ -165,6 +165,9 @@ void McpToolBinder::initializeClient(McpClient *client)
             auto it = guard ? m_bindings.find(guard) : m_bindings.end();
             if (it == m_bindings.end())
                 return;
+            const Rpc::Transport *transport = guard->transport();
+            if (!guard->isInitialized() || !transport || !transport->isOpen())
+                throw Rpc::TransportError(QStringLiteral("Disconnected during initialize"));
             it->reconnectPending = false;
             it->backoffMs = kInitialBackoffMs;
             applyTools(guard, tools);
