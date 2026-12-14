@@ -70,6 +70,9 @@ QJsonValue ProtocolPeer::handshakeResult(
         if (!m_transport || !m_transport->isOpen())
             throw TransportError(QStringLiteral("Transport closed during handshake"));
         return result;
+    } catch (const JsonRpcException &e) {
+        emit errorOccurred(e.message());
+        throw;
     } catch (const std::exception &e) {
         const QString message = QString::fromUtf8(e.what());
         emit errorOccurred(message);

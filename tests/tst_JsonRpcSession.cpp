@@ -17,6 +17,7 @@
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/McpClient.hpp>
+#include <LLMQore/ProtocolPeer.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 #include <LLMQore/RpcPipeTransport.hpp>
 
@@ -278,6 +279,64 @@ TYPED_TEST(ProtocolPeerTest, InitializedCanDestroyTheClientAndStillReturnTheResu
 }
 
 } // namespace
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesRemoteErrorDetails)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init = peer.handshake(QStringLiteral("initialize"), {}, kDefaultWaitTimeout);
+    ASSERT_EQ(transport.sent.size(), 1);
+    const QJsonObject data{{"field", "capabilities"}};
+    const QJsonObject error{
+        {"code", Rpc::ErrorCode::InvalidParams},
+        {"message", "Invalid capabilities"},
+        {"data", data},
+    };
+    emit transport.messageReceived(
+        {{"jsonrpc", "2.0"}, {"id", transport.sent.first().value("id")}, {"error", error}});
+
+    try {
+        waitForFuture(init);
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+        EXPECT_EQ(e.remoteMessage(), QStringLiteral("Invalid capabilities"));
+        EXPECT_EQ(e.data().toObject(), data);
+        ASSERT_EQ(errors.size(), 1);
+        EXPECT_EQ(errors.first().first().toString(), e.message());
+    }
+    EXPECT_FALSE(peer.isInitialized());
+}
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesTransportError)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init = peer.handshake(QStringLiteral("initialize"), {}, kDefaultWaitTimeout);
+    ASSERT_EQ(transport.sent.size(), 1);
+    const QString reason = QStringLiteral("Send failed");
+    emit transport.sendFailed(transport.sent.first(), reason);
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TransportError);
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors.first().first().toString(), reason);
+    EXPECT_FALSE(peer.isInitialized());
+}
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesTimeoutError)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init
+        = peer.handshake(QStringLiteral("initialize"), {}, std::chrono::milliseconds(1));
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TimeoutError);
+    EXPECT_EQ(errors.size(), 1);
+    EXPECT_FALSE(peer.isInitialized());
+}
 
 TEST_F(JsonRpcSessionTest, ATimedOutRequestIsCancelledAndAbandoned)
 {
