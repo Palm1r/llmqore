@@ -175,7 +175,7 @@ TEST_F(McpStdioServerTransportTest, LifecycleOpenClose)
 }
 
 #ifndef Q_OS_WIN
-TEST_F(McpStdioServerTransportTest, ClientTransportEchoesThroughChildProcess)
+TEST_F(McpStdioServerTransportTest, ClientTransportEchoesAfterChildExit)
 {
     Rpc::StdioLaunchConfig cfg;
     cfg.program = QStringLiteral("/bin/cat");
@@ -187,6 +187,21 @@ TEST_F(McpStdioServerTransportTest, ClientTransportEchoesThroughChildProcess)
     transport.start();
     ASSERT_TRUE(transport.isOpen());
 
+    transport.process()->closeWriteChannel();
+    ASSERT_TRUE(waitForSignal(closedSpy, 1));
+    EXPECT_FALSE(transport.isOpen());
+    ASSERT_NE(transport.process(), nullptr);
+    EXPECT_EQ(transport.process()->exitStatus(), QProcess::NormalExit);
+
+    transport.start();
+    ASSERT_TRUE(transport.isOpen());
+
+    QObject::connect(&transport, &Rpc::Transport::errorOccurred, &transport, &Rpc::Transport::start);
+    transport.process()->kill();
+    ASSERT_TRUE(waitForSignal(closedSpy, 2));
+    QCoreApplication::processEvents();
+    ASSERT_TRUE(transport.isOpen());
+
     const QJsonObject request{{"jsonrpc", "2.0"}, {"id", "1"}, {"method", "ping"}};
     transport.send(request);
 
@@ -195,6 +210,6 @@ TEST_F(McpStdioServerTransportTest, ClientTransportEchoesThroughChildProcess)
 
     transport.stop();
     EXPECT_FALSE(transport.isOpen());
-    EXPECT_GE(closedSpy.size(), 1);
+    EXPECT_EQ(closedSpy.size(), 3);
 }
 #endif
