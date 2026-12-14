@@ -218,7 +218,14 @@ void McpServer::installHandlers()
             result.instructions = m_config.instructions;
 
             m_initialized = true;
-            emit clientInitialized(clientInfo);
+            const QPointer<McpServer> guard(this);
+            const QString defaultLevel = QString::fromLatin1(LogLevel::Info);
+            if (m_logLevel != defaultLevel) {
+                m_logLevel = defaultLevel;
+                emit logLevelChanged(defaultLevel);
+            }
+            if (guard && m_initialized)
+                emit clientInitialized(clientInfo);
 
             return LLMQore::readyFuture<QJsonValue>(result.toJson());
         });
@@ -617,7 +624,7 @@ void McpServer::sendLogMessage(
         return;
     const std::optional<int> severity = logSeverity(level);
     const std::optional<int> threshold = logSeverity(m_logLevel);
-    if (severity && threshold && *severity < *threshold)
+    if (!severity || !threshold || *severity < *threshold)
         return;
     QJsonObject params{
         {"level", level},

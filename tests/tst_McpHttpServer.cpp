@@ -2988,6 +2988,57 @@ TEST_F(McpHttpServerTest, ClientStopEndsTheSessionOnAnLlmqoreServer)
     delete serverTransport;
 }
 
+TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)
+{
+    ServerUnderTest http;
+    McpServer server(&http.transport, McpServerConfig{});
+    QSignalSpy changes(&server, &McpServer::logLevelChanged);
+    server.start();
+    ASSERT_TRUE(http.transport.isOpen());
+
+    HttpTransportConfig config;
+    config.endpoint = http.endpoint();
+    McpStreamableHttpTransport firstTransport(config);
+    McpClient first(&firstTransport);
+    waitForVoidFuture(first.connectAndInitialize());
+    ASSERT_TRUE(first.isInitialized());
+    EXPECT_TRUE(changes.isEmpty());
+    const QString session = firstTransport.sessionId();
+    ASSERT_EQ(session, http.transport.sessionId());
+    waitForVoidFuture(first.setLogLevel("error"));
+    ASSERT_EQ(server.currentLogLevel(), "error");
+    changes.clear();
+
+    first.shutdown();
+    for (int i = 0; i < 100 && http.transport.sessionId() == session; ++i)
+        pumpEventLoop(std::chrono::milliseconds(20));
+    ASSERT_NE(http.transport.sessionId(), session);
+
+    QString levelAtInitialization;
+    McpStreamableHttpTransport secondTransport(config);
+    McpClient second(&secondTransport);
+    QSignalSpy messages(&second, &McpClient::logMessage);
+    QObject::connect(&server, &McpServer::clientInitialized, &second, [&]() {
+        levelAtInitialization = server.currentLogLevel();
+    });
+    waitForVoidFuture(second.connectAndInitialize());
+    ASSERT_TRUE(second.isInitialized());
+    ASSERT_EQ(secondTransport.sessionId(), http.transport.sessionId());
+    EXPECT_EQ(levelAtInitialization, "info");
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes.first().at(0).toString(), "info");
+
+    server.sendLogMessage("debug", "test", "hidden");
+    server.sendLogMessage("info", "test", "visible");
+    QFuture<void> ping = second.ping();
+    waitForVoidFuture(ping);
+    ASSERT_TRUE(ping.isFinished());
+    ASSERT_NO_THROW(ping.waitForFinished());
+    ASSERT_TRUE(waitForSignal(messages, 1));
+    ASSERT_EQ(messages.size(), 1);
+    EXPECT_EQ(messages.first().at(0).toString(), "info");
+}
+
 namespace {
 
 QByteArray legacyMessage(int id)

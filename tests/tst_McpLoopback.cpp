@@ -812,15 +812,33 @@ TEST_F(McpLoopbackTest, LogMessagesBelowTheRequestedLevelAreNotSent)
     EXPECT_EQ(received, QStringList({"error", "critical", "alert", "emergency"}));
 }
 
+TEST_F(McpLoopbackTest, LogMessagesWithUnknownLevelsAreDropped)
+{
+    LLMQoreTest::McpPair pair;
+    pair.initialize();
+    waitForVoidFuture(pair.client->setLogLevel("emergency"));
+    ASSERT_EQ(pair.server->currentLogLevel(), "emergency");
+
+    QSignalSpy messages(pair.client, &McpClient::logMessage);
+    for (const char *level : {"verbose", "DEBUG", "", "emergency"})
+        pair.server->sendLogMessage(QString::fromLatin1(level), "test", QJsonValue(level));
+
+    ASSERT_TRUE(waitForSignal(messages, 1));
+    ASSERT_EQ(messages.size(), 1);
+    EXPECT_EQ(messages.first().at(0).toString(), "emergency");
+}
+
 TEST_F(McpLoopbackTest, SetLogLevelRejectsALevelOutsideTheSpecification)
 {
     LLMQoreTest::McpPair pair;
     pair.initialize();
     waitForVoidFuture(pair.client->setLogLevel("warning"));
 
+    QSignalSpy changes(pair.server, &McpServer::logLevelChanged);
     QFuture<void> rejected = pair.client->setLogLevel("verbose");
+    waitForVoidFuture(rejected);
+    ASSERT_TRUE(rejected.isFinished());
     try {
-        waitForVoidFuture(rejected);
         rejected.waitForFinished();
         FAIL() << "Expected Rpc::RemoteError";
     } catch (const Rpc::RemoteError &e) {
@@ -829,6 +847,7 @@ TEST_F(McpLoopbackTest, SetLogLevelRejectsALevelOutsideTheSpecification)
         FAIL() << "Wrong exception type: " << e.what();
     }
     EXPECT_EQ(pair.server->currentLogLevel(), "warning");
+    EXPECT_TRUE(changes.isEmpty());
 }
 
 TEST_F(McpLoopbackTest, ResourceTemplatesListRoundTrips)
