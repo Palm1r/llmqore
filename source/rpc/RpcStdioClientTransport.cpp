@@ -8,12 +8,16 @@
 #include <LLMQore/RpcLineFramer.hpp>
 #include <LLMQore/RpcNdJsonCodec.hpp>
 
-#include <QFileInfo>
+#include <QPointer>
+#include <QTimer>
 
 namespace LLMQore::Rpc {
 
 struct StdioClientTransport::Impl
 {
+    enum State { Closed, Active, Closing, RestartPending, Stopping };
+    State state = Closed;
+    bool destroying = false;
     NdJsonCodec stdoutCodec;
     LineFramer stderrFramer;
 };
@@ -26,14 +30,21 @@ StdioClientTransport::StdioClientTransport(Rpc::StdioLaunchConfig config, QObjec
 
 StdioClientTransport::~StdioClientTransport()
 {
+    m_impl->destroying = true;
     stop();
 }
 
 void StdioClientTransport::start()
 {
-    if (m_process)
+    if (m_impl->state == Impl::Closing)
+        m_impl->state = Impl::RestartPending;
+    if (m_impl->state != Impl::Closed || m_impl->destroying)
         return;
 
+    if (m_process)
+        discardProcess();
+
+    m_impl->state = Impl::Active;
     m_process = new QProcess(this);
     m_process->setProcessEnvironment(m_config.environment);
     if (!m_config.workingDirectory.isEmpty())
@@ -69,22 +80,56 @@ void StdioClientTransport::start()
 
     qCInfo(llmRpcLog).noquote()
         << QString("Starting child process: %1 %2").arg(program, arguments.join(' '));
-    m_process->start(program, arguments);
-
-    if (!m_process->waitForStarted(m_config.startupTimeoutMs)) {
-        const QString reason = QString("Failed to start '%1': %2").arg(program, m_process->errorString());
-        qCWarning(llmRpcLog).noquote() << reason;
-        emit errorOccurred(reason);
-        emit closed();
+    QPointer<StdioClientTransport> guard(this);
+    QProcess *const process = m_process;
+    process->start(program, arguments);
+    if (!guard || m_process != process)
         return;
+    const bool started = process->waitForStarted(m_config.startupTimeoutMs);
+    if (started || !guard || m_process != process || m_impl->state != Impl::Active)
+        return;
+
+    const QString reason = QString("Failed to start '%1': %2").arg(program, process->errorString());
+    qCWarning(llmRpcLog).noquote() << reason;
+    m_impl->state = Impl::Closing;
+    emit errorOccurred(reason);
+    if (guard && m_process == process && m_impl->state != Impl::Closed)
+        finishProcess();
+}
+
+void StdioClientTransport::finishProcess()
+{
+    QProcess *const process = m_process;
+    process->disconnect(this);
+    if (process->state() != QProcess::NotRunning)
+        process->kill();
+
+    const bool restart = m_impl->state == Impl::RestartPending;
+    m_impl->state = Impl::Closed;
+    QPointer<StdioClientTransport> guard(this);
+    emit closed();
+    if (restart && guard && m_process == process) {
+        QTimer::singleShot(0, process, [this, process]() {
+            if (m_process == process)
+                start();
+        });
     }
 }
 
 void StdioClientTransport::stop()
 {
-    if (!m_process)
+    if (!m_process || m_impl->state == Impl::Stopping)
         return;
 
+    const bool notify = m_impl->state != Impl::Closed;
+    discardProcess();
+    if (notify)
+        emit closed();
+}
+
+void StdioClientTransport::discardProcess()
+{
+    m_impl->state = Impl::Stopping;
     m_process->disconnect(this);
     if (m_process->state() != QProcess::NotRunning) {
         m_process->closeWriteChannel();
@@ -97,13 +142,12 @@ void StdioClientTransport::stop()
     m_process = nullptr;
     m_impl->stdoutCodec.clear();
     m_impl->stderrFramer.clear();
-
-    emit closed();
+    m_impl->state = Impl::Closed;
 }
 
 bool StdioClientTransport::isOpen() const
 {
-    return m_process && m_process->state() == QProcess::Running;
+    return m_impl->state == Impl::Active && m_process && m_process->state() == QProcess::Running;
 }
 
 void StdioClientTransport::send(const QJsonObject &message)
@@ -139,6 +183,11 @@ void StdioClientTransport::onReadyReadStderr()
 
 void StdioClientTransport::onProcessErrorOccurred(QProcess::ProcessError error)
 {
+    if (error == QProcess::FailedToStart)
+        return;
+    if (error == QProcess::Crashed)
+        m_impl->state = Impl::Closing;
+
     const QString reason = QString("QProcess error %1: %2")
                                .arg(static_cast<int>(error))
                                .arg(m_process ? m_process->errorString() : QString());
@@ -151,7 +200,7 @@ void StdioClientTransport::onProcessFinished(int exitCode, QProcess::ExitStatus 
     qCInfo(llmRpcLog).noquote() << QString("child process exited code=%1 status=%2")
                                        .arg(exitCode)
                                        .arg(static_cast<int>(status));
-    emit closed();
+    finishProcess();
 }
 
 } // namespace LLMQore::Rpc

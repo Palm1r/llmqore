@@ -29,6 +29,10 @@ find_package(LLMQore REQUIRED)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
+The package finds Qt Core and Network automatically. For static builds of
+LLMQore, it also finds Qt Concurrent. You don't need a separate
+`find_package` call for these dependencies.
+
 ## Building from source
 
 ```bash

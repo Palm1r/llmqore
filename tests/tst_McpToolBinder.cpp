@@ -16,6 +16,7 @@
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/McpClient.hpp>
+#include <LLMQore/McpProvisioning.hpp>
 #include <LLMQore/McpServer.hpp>
 #include <LLMQore/McpToolBinder.hpp>
 #include <LLMQore/RpcPipeTransport.hpp>
@@ -387,6 +388,31 @@ TEST_F(McpToolBinderTest, ToolsManagerReportsTheFateOfAnMcpServer)
     tools.shutdownMcp();
     pumpEventLoop(std::chrono::milliseconds(1500));
     EXPECT_EQ(failed.size(), 1) << "shutdown must stop the reconnect ladder";
+}
+
+TEST_F(McpToolBinderTest, AServerThatExitsDuringInitializeIsRetriedOnce)
+{
+    ToolRegistry registry;
+    McpToolBinder binder(&registry);
+    QSignalSpy failed(&binder, &McpToolBinder::serverInitFailed);
+
+    ServerEndpoint exiting;
+    exiting.name = QStringLiteral("exiting");
+#ifdef Q_OS_WIN
+    exiting.command = QStringLiteral("cmd");
+    exiting.arguments = QStringList{QStringLiteral("/c"), QStringLiteral("exit 0")};
+#else
+    exiting.command = QStringLiteral("/bin/sh");
+    exiting.arguments = QStringList{QStringLiteral("-c"), QStringLiteral("exit 0")};
+#endif
+    ASSERT_TRUE(binder.addServer(exiting));
+    ASSERT_TRUE(waitForSignal(failed, 1));
+
+    pumpEventLoop(std::chrono::milliseconds(3000));
+    EXPECT_EQ(failed.size(), 2)
+        << "one failed attempt schedules one retry, after the doubled backoff of 2 s";
+
+    binder.shutdown();
 }
 
 TEST_F(McpToolBinderTest, ToolsManagerReportsHowManyServersWereLoaded)

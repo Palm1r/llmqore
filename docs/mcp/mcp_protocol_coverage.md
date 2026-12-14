@@ -246,11 +246,12 @@ so a broken completer never crashes the calling client's UI.
 
 | Feature | Status |
 |---|---|
-| `logging/setLevel` request (client → server) | ✅ Handler in `McpServer` stores the level in `McpServer::currentLogLevel()` and emits `logLevelChanged(level)` signal. Default: `"info"`. |
-| `notifications/message` (server → client) | ✅ `McpServer::sendLogMessage(level, logger, data, message)` emits the notification; `McpClient::logMessage(level, logger, data, message)` signal fires on the client side. |
+| Session default | ✅ Each `initialize` resets `McpServer::currentLogLevel()` to `info` before `clientInitialized`. If the previous level was different, the server emits `logLevelChanged("info")` first. |
+| `logging/setLevel` request (client → server) | ✅ `McpServer` stores a valid level and emits `logLevelChanged(level)`. Invalid levels return `-32602` without changing the threshold or emitting the signal. |
+| `notifications/message` (server → client) | ✅ `McpServer::sendLogMessage()` sends only known levels at or above `currentLogLevel()` in syslog order (debug < info < notice < warning < error < critical < alert < emergency). It drops unknown levels. The client emits `McpClient::logMessage(level, logger, data, message)` for each notification it receives. |
 | `logging` capability advertised during `initialize` | ✅ Controlled by `McpServerConfig::advertiseLogging` (default true). |
 | Standard log levels (debug/info/notice/warning/error/critical/alert/emergency) | ✅ Constants in `LLMQore::Mcp::LogLevel` namespace. |
-| Tests | ✅ `tst_McpLoopback.SetLogLevelIsRecordedOnServer`, `LogMessageNotificationFromServerToClient` |
+| Tests | ✅ `McpLoopbackTest.SetLogLevelIsRecordedOnServer`, `LogMessageNotificationFromServerToClient`, `LogMessagesBelowTheRequestedLevelAreNotSent`, `LogMessagesWithUnknownLevelsAreDropped`, `SetLogLevelRejectsALevelOutsideTheSpecification`, `McpHttpServerTest.NewSessionRestoresTheDefaultLogLevel` |
 
 Note: Qt's `QLoggingCategory` system (`llmMcpLog`, enable with
 `QT_LOGGING_RULES="llmqore.mcp*=true"`) remains the primary debug/diagnostic channel
