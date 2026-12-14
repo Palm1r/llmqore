@@ -580,7 +580,7 @@ void JsonRpcSession::onSendFailed(const QJsonObject &message, const QString &rea
     promise->finish();
 }
 
-quintptr JsonRpcSession::resetConnection()
+quint64 JsonRpcSession::resetConnection()
 {
     m_incoming.clear();
     m_currentProgressToken.clear();

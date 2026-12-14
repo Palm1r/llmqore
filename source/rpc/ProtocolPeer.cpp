@@ -60,7 +60,7 @@ QFuture<QJsonValue> ProtocolPeer::handshake(
 }
 
 QJsonValue ProtocolPeer::handshakeResult(
-    quintptr generation, const QFuture<QJsonValue> &response)
+    quint64 generation, const QFuture<QJsonValue> &response)
 {
     if (generation != m_session->m_connectionGeneration)
         throw TransportError(QStringLiteral("Connection closed or handshake superseded"));

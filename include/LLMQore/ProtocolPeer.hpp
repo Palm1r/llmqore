@@ -84,7 +84,7 @@ signals:
     void closed();
 
 private:
-    QJsonValue handshakeResult(quintptr generation, const QFuture<QJsonValue> &response);
+    QJsonValue handshakeResult(quint64 generation, const QFuture<QJsonValue> &response);
 
     template<typename T>
     QFuture<QJsonValue> asJsonFuture(QFuture<T> future);
