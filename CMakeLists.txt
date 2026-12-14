@@ -102,6 +102,12 @@ if(LLMQORE_INSTALL)
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LLMQore
     )
 
+    set(LLMQORE_PACKAGE_QT_COMPONENTS Core Network)
+    get_target_property(llmqore_type LLMQore TYPE)
+    if(llmqore_type STREQUAL "STATIC_LIBRARY")
+        list(APPEND LLMQORE_PACKAGE_QT_COMPONENTS Concurrent)
+    endif()
+
     configure_package_config_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/cmake/LLMQoreConfig.cmake.in
         ${CMAKE_CURRENT_BINARY_DIR}/LLMQoreConfig.cmake
