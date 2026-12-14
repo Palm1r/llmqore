@@ -15,7 +15,6 @@
 #include <QObject>
 #include <QPointer>
 #include <QPromise>
-#include <QSet>
 #include <QString>
 
 #include <LLMQore/LLMQore_global.h>
@@ -132,8 +131,9 @@ private:
     QHash<QString, NotifyHandler> m_notifyHandlers;
     QHash<QString, ProgressHandler> m_progressHandlers;
 
-    QSet<QString> m_inFlightIncomingIds;
-    QSet<QString> m_cancelledIncomingIds;
+    enum class IncomingState { Active, Cancelled };
+    QHash<QString, IncomingState> m_incoming;
+    quintptr m_connectionGeneration = 0;
     QString m_currentProgressToken;
 };
 

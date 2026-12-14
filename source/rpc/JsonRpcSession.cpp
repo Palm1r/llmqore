@@ -111,8 +111,9 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
                 return;
             const QString reason = params.value("reason").toString();
 
-            if (m_inFlightIncomingIds.contains(id))
-                m_cancelledIncomingIds.insert(id);
+            auto incoming = m_incoming.find(id);
+            if (incoming != m_incoming.end())
+                incoming.value() = IncomingState::Cancelled;
 
             auto it = m_pending.find(id);
             if (it != m_pending.end()) {
@@ -344,21 +345,24 @@ void JsonRpcSession::sendProgress(
 
 bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 {
-    return m_cancelledIncomingIds.contains(requestId);
+    return m_incoming.value(requestId) == IncomingState::Cancelled;
 }
 
 void JsonRpcSession::abortPending(const QString &reason)
 {
-    for (auto it = m_pending.begin(); it != m_pending.end();) {
+    QHash<QString, Pending> pending;
+    pending.swap(m_pending);
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         if (it->timer) {
             it->timer->stop();
             it->timer->deleteLater();
         }
         if (!it->progressToken.isEmpty())
             clearProgressHandler(it->progressToken);
+    }
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         it->promise->setException(std::make_exception_ptr(TransportError(reason)));
         it->promise->finish();
-        it = m_pending.erase(it);
     }
 }
 
@@ -396,6 +400,8 @@ void JsonRpcSession::onMessageReceived(const QJsonObject &message)
 
 void JsonRpcSession::dispatchRequest(const QJsonObject &message)
 {
+    QPointer<JsonRpcSession> guard(this);
+    const auto generation = m_connectionGeneration;
     const QJsonValue idValue = message.value("id");
     const QString idStr = idToString(idValue);
 
@@ -405,15 +411,17 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     const QJsonObject meta = params.value("_meta").toObject();
     m_currentProgressToken = idToString(meta.value("progressToken"));
     if (!idStr.isEmpty())
-        m_inFlightIncomingIds.insert(idStr);
+        m_incoming.insert(idStr, IncomingState::Active);
 
     qCDebug(llmRpcLog).noquote() << QString("<-- request method=%1").arg(method);
     emit incomingRequest(method);
+    if (!guard || generation != m_connectionGeneration)
+        return;
 
     auto it = m_requestHandlers.find(method);
     if (it == m_requestHandlers.end()) {
         m_currentProgressToken.clear();
-        m_inFlightIncomingIds.remove(idStr);
+        m_incoming.remove(idStr);
         sendError(idValue, Rpc::ErrorCode::MethodNotFound, QString("Method not found: %1").arg(method));
         return;
     }
@@ -422,29 +430,31 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     try {
         future = (*it)(params);
     } catch (...) {
+        if (!guard || generation != m_connectionGeneration)
+            return;
         m_currentProgressToken.clear();
-        m_inFlightIncomingIds.remove(idStr);
+        m_incoming.remove(idStr);
         const ErrorAnswer answer = errorAnswerFor(std::current_exception());
         sendError(idValue, answer.code, answer.message, answer.data);
         return;
     }
 
+    if (!guard || generation != m_connectionGeneration)
+        return;
     m_currentProgressToken.clear();
 
     auto *watcher = new QFutureWatcher<QJsonValue>(this);
-    QPointer<JsonRpcSession> guard(this);
     connect(
-        watcher, &QFutureWatcher<QJsonValue>::finished, this, [guard, watcher, idValue, idStr]() {
+        watcher,
+        &QFutureWatcher<QJsonValue>::finished,
+        this,
+        [guard, watcher, idValue, idStr, generation]() {
             watcher->deleteLater();
-            if (!guard)
+            if (!guard || generation != guard->m_connectionGeneration)
                 return;
 
-            if (!idStr.isEmpty() && guard->m_cancelledIncomingIds.contains(idStr)) {
-                guard->m_cancelledIncomingIds.remove(idStr);
-                guard->m_inFlightIncomingIds.remove(idStr);
+            if (guard->m_incoming.take(idStr) == IncomingState::Cancelled)
                 return;
-            }
-            guard->m_inFlightIncomingIds.remove(idStr);
 
             try {
                 guard->sendResponse(idValue, watcher->result());
@@ -572,6 +582,9 @@ void JsonRpcSession::onSendFailed(const QJsonObject &message, const QString &rea
 
 void JsonRpcSession::onTransportClosed()
 {
+    ++m_connectionGeneration;
+    m_incoming.clear();
+    m_currentProgressToken.clear();
     abortPending(QStringLiteral("Transport closed"));
 }
 

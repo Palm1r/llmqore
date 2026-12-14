@@ -227,6 +227,30 @@ TEST_F(JsonRpcSessionTest, ClosingTheTransportFailsPendingRequests)
     held.releaseAll();
 }
 
+TEST_F(JsonRpcSessionTest, ReusingAnIdAfterReconnectDropsTheOldReply)
+{
+    RecordingTransport transport;
+    transport.start();
+    Rpc::JsonRpcSession session(&transport);
+    HeldAnswer held;
+    session.setRequestHandler("read", held.handler());
+    const QJsonObject request{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "read"}};
+    emit transport.messageReceived(request);
+    transport.stop();
+    emit transport.closed();
+
+    transport.start();
+    session.setRequestHandler("read", [](const QJsonObject &) {
+        return readyFuture<QJsonValue>(QStringLiteral("new"));
+    });
+    emit transport.messageReceived(request);
+    held.releaseAll();
+    QCoreApplication::processEvents();
+
+    ASSERT_EQ(transport.sent.size(), 1);
+    EXPECT_EQ(transport.sent.first().value("result").toString(), QStringLiteral("new"));
+}
+
 TEST_F(JsonRpcSessionTest, AFailedSendFailsItsRequestAtOnce)
 {
     SessionPair pair;
