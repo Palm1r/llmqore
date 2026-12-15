@@ -76,6 +76,7 @@ You'll need a C++20 compiler, Git, CMake 3.21 or newer, and Qt 5.15 or Qt 6.5+
 with Core, Network and Concurrent.
 
 **Already have a Qt project?** [Add LLMQore to your project](docs/integration.md)
+with FetchContent, [Conan 2 or vcpkg](docs/integration.md#package-managers),
 or [upgrade from 0.8](docs/migration-0.9.md).
 
 **Starting from scratch?** Create an empty folder and save the file below as

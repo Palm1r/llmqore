@@ -273,6 +273,19 @@ jobs:
         export LD_LIBRARY_PATH=${{ steps.qt.outputs.qt_dir }}/lib:$LD_LIBRARY_PATH
         xvfb-run ./build/tests/LLMQoreUnitTests
 
+    - name: Test vcpkg overlay with installed Qt 6
+      if: matrix.os == 'ubuntu-22.04' && matrix.qt_version == '6.12.1'
+      env:
+        CMAKE_PREFIX_PATH: ${{ steps.qt.outputs.qt_dir }}
+      run: |
+        export LD_LIBRARY_PATH="$CMAKE_PREFIX_PATH/lib:$LD_LIBRARY_PATH"
+        vcpkg install 'llmqore[core]:x64-linux-release' --overlay-ports=packaging/vcpkg --no-binarycaching
+        cmake -S test_package -B build-vcpkg -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+          -DVCPKG_TARGET_TRIPLET=x64-linux-release
+        cmake --build build-vcpkg
+        ctest --test-dir build-vcpkg --output-on-failure
+
     # Package mcp-bridge + bundled Qt runtime on tag pushes and on manual
     # workflow_dispatch runs, one per platform — Qt 6.10.2 matrix entries
     # only, to avoid duplicate release artifacts.
@@ -365,6 +378,14 @@ jobs:
 
     - name: Run unit tests
       run: xvfb-run ./build/tests/LLMQoreUnitTests
+
+    - name: Test Conan package with installed Qt 5
+      run: |
+        python3 -m pip install 'conan>=2,<3'
+        conan profile detect
+        export CMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+        conan create . --no-remote -s compiler.cppstd=20 \
+          -o 'llmqore/*:system_qt=5' -o 'llmqore/*:shared=True'
 
   release:
     name: Create Release
