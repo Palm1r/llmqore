@@ -54,7 +54,7 @@ Start Ollama locally and run `ollama pull llama3.2` if you need the model. This
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    LLMQore::OllamaClient client("http://localhost:11434", {}, "llama3.2");
+    LLMQore::OllamaClient client("http://127.0.0.1:11434", {}, "llama3.2");
 
     QObject::connect(&client, &LLMQore::BaseClient::chunkReceived, &app,
                      [](const LLMQore::RequestID &, const QString &chunk) {
