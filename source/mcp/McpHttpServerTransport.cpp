@@ -238,7 +238,7 @@ struct McpHttpServerTransport::Impl
             return;
         }
         if (!incomingSession.isEmpty() && incomingSession != sessionId) {
-            respondWithStatus(client, 400, "Bad Request");
+            respondWithStatus(client, 404, "Not Found");
             return;
         }
         if (req.method == "DELETE") {

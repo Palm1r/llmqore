@@ -2838,13 +2838,55 @@ TEST_F(McpHttpServerTest, ServerRefusesToDeleteASessionItDoesNotKnow)
     server.transport.start();
     const QString session = server.transport.sessionId();
 
-    EXPECT_EQ(server.request("DELETE", "someone-else").statusCode, 400);
+    EXPECT_EQ(server.request("DELETE", "someone-else").statusCode, 404);
     EXPECT_EQ(server.request("DELETE", {}).statusCode, 400);
     EXPECT_EQ(server.transport.sessionId(), session);
 
     const HttpResponse other = server.request("PUT", session);
     EXPECT_EQ(other.statusCode, 405);
     EXPECT_EQ(other.rawHeader(QByteArrayView("Allow")), QByteArray("POST, DELETE"));
+}
+
+TEST_F(McpHttpServerTest, ServerRecoversFromAStaleSessionId)
+{
+    ServerUnderTest http;
+    McpServer server(&http.transport, McpServerConfig{});
+    server.addTool(new EchoTool(&server));
+    server.start();
+    ASSERT_TRUE(http.transport.isOpen());
+
+    const HttpResponse stale = http.request(
+        "POST", "stale-session", compact(jsonRpcRequest(1, "tools/list")));
+    EXPECT_EQ(stale.statusCode, 404);
+
+    const QJsonObject initializeParams{
+        {"protocolVersion", "2025-11-25"},
+        {"capabilities", QJsonObject{}},
+        {"clientInfo", QJsonObject{{"name", "recovery-test"}, {"version", "0.0.1"}}},
+    };
+    const HttpResponse initialized = http.request(
+        "POST", {}, compact(QJsonObject{
+            {"jsonrpc", "2.0"},
+            {"id", 2},
+            {"method", "initialize"},
+            {"params", initializeParams},
+        }));
+    EXPECT_EQ(initialized.statusCode, 200);
+    const QString session = QString::fromUtf8(initialized.rawHeader("Mcp-Session-Id"));
+    ASSERT_FALSE(session.isEmpty());
+    EXPECT_NE(session, QStringLiteral("stale-session"));
+
+    const HttpResponse listed = http.request(
+        "POST", session, compact(jsonRpcRequest(3, "tools/list")));
+    EXPECT_EQ(listed.statusCode, 200);
+    const QJsonArray tools = QJsonDocument::fromJson(listed.body)
+                                 .object()
+                                 .value("result")
+                                 .toObject()
+                                 .value("tools")
+                                 .toArray();
+    ASSERT_EQ(tools.size(), 1);
+    EXPECT_EQ(tools.first().toObject().value("name").toString(), QStringLiteral("echo"));
 }
 
 TEST_F(McpHttpServerTest, ServerAcceptsEveryKnownProtocolVersionAndNoHeader)
