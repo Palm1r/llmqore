@@ -3,6 +3,28 @@
 Reference for everything a client can do beyond [the Quick Start](quick-start.md).
 Thread rules live in [threading.md](threading.md).
 
+## Supported providers
+
+| Provider | Client class | Streaming | Tools | Images in | Reasoning parsed | Reasoning replayed |
+|---|---|---|---|---|---|---|
+| Anthropic Claude | `ClaudeClient` | ✓ | ✓ | ✓ | ✓ | ✓ signature |
+| OpenAI (Chat Completions) | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| OpenAI (Responses API) | `OpenAIResponsesClient` | ✓ | ✓ | ✓ | ✓ | opt-in |
+| Google AI | `GoogleAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ thought signature |
+| Ollama | `OllamaClient` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Mistral | `OpenAIClient` + `mistralProfile()` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| llama.cpp | `LlamaCppClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| DeepSeek **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
+| Qwen (DashScope) **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
+
+DeepSeek and Qwen (DashScope) may still work with `OpenAIClient`. We do not run integration
+tests against either service, so feature support is unverified (—).
+
+**Reasoning parsed** means thinking blocks reach you as signals. **Reasoning replayed**
+means the client sends those blocks back in the format the provider expects. Some models
+require them after a tool call. The Responses API needs `store: false` for replay.
+See [Thinking](#thinking) to enable it.
+
 ## Signals
 
 | Signal | Fires |

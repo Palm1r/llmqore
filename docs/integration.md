@@ -2,30 +2,37 @@
 
 ## FetchContent
 
+Add this after creating your application target. For a complete project, see the
+[Quick Start](quick-start.md).
+
 ```cmake
 include(FetchContent)
 FetchContent_Declare(
     LLMQore
-    GIT_REPOSITORY https://github.com/palm1r/llmqore.git
+    GIT_REPOSITORY https://github.com/Palm1r/llmqore.git
     GIT_TAG v0.9.0
 )
 FetchContent_MakeAvailable(LLMQore)
 
+target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
-Upgrading from 0.8? See [Migrating to 0.9](migration-0.9.md).
+When upgrading from 0.8, follow [Migrating to 0.9](migration-0.9.md) and rebuild
+your application.
 
 ## Installed
 
 ```bash
-cmake -B build -DLLMQORE_INSTALL=ON
+cmake -B build -DLLMQORE_INSTALL=ON -DLLMQORE_BUILD_TESTS=OFF \
+  -DLLMQORE_BUILD_EXAMPLES=OFF -DLLMQORE_BUILD_MCP_BRIDGE=OFF
 cmake --build build
 cmake --install build --prefix /usr/local
 ```
 
 ```cmake
-find_package(LLMQore REQUIRED)
+find_package(LLMQore 0.9 REQUIRED)
+target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 

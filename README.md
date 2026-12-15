@@ -7,203 +7,107 @@
 [![Qt 6.5+](https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt)](#requirements)
 [![MIT License](https://img.shields.io/github/license/Palm1r/llmqore)](LICENSE)
 
-Qt/C++ library for cloud and local LLM providers, MCP clients and servers, and ACP agents.
-Streaming deltas arrive as Qt signals on the object's own thread, async results as
-`QFuture`, ownership follows `QObject` parent-child. Links against `Core`, `Network` and
-`Concurrent`.
+A C++ library for adding LLM providers, MCP tools and servers, or ACP agents to Qt applications.
+It uses Qt signals for streaming, `QFuture` for asynchronous results, and `QObject` ownership.
+The library does not require a GUI.
 
-## What it does
+Use Claude, OpenAI Chat Completions or Responses, Google AI, Mistral, Ollama or llama.cpp.
+See [provider support](docs/llm-clients.md#supported-providers) for tool calling, image
+input and reasoning support.
 
-- **LLM REST API** — streaming and buffered requests to Claude, OpenAI Chat Completions, OpenAI Responses, Google AI, Mistral, Ollama and llama.cpp, with image input, reasoning output, token usage and cancellation
-- **Tool calling** — your `BaseTool` subclass, tool loop included, gated by `QFuture<bool>` if you want
-- **MCP** — client and server over stdio, Streamable HTTP or legacy SSE, sharing one tool registry; `mcp-bridge` CLI puts many upstream servers behind one endpoint
-- **Conversation** — one history, translated into each provider's shape, portable between them
-- **ACP host** — any agent in the JSON registry; ships Claude Code and Codex
+## Start here
 
-## LLM REST API
+| I want to… | Start with |
+|---|---|
+| Call a cloud or local model from a Qt app | [Install and make the first request](#install-and-make-the-first-request) |
+| Let a model call my C++ functions | [Register a tool](docs/quick-start.md#4-let-the-model-call-your-code) |
+| Connect to an MCP server or expose my app's tools | [Use external tools](docs/quick-start.md#5-borrow-someone-elses-tools) or [serve your own](docs/quick-start.md#6-offer-your-tools-to-someone-else) |
+| Embed an agent such as Claude Code or Codex | [ACP host](docs/acp/architecture.md) and [authentication](docs/acp/authentication.md) |
+| Connect or aggregate MCP servers without writing C++ | [Download MCP Bridge](#mcp-bridge) |
+| Upgrade an application from 0.8 | [Migrate to 0.9](docs/migration-0.9.md) and rebuild the application |
 
-Ask and await the answer:
+## Install and make the first request
 
-```cpp
-auto *client = new LLMQore::ClaudeClient(
-    "https://api.anthropic.com", apiKey, "claude-sonnet-4-5", this);
+Add LLMQore to an existing CMake project after `add_executable()`. Replace `YourApp`
+with the name of your target.
 
-client->askOnce("What is Qt?").then(this, [this](const LLMQore::CompletionInfo &result) {
-    m_view->setPlainText(result.fullText);
-});
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+    LLMQore
+    GIT_REPOSITORY https://github.com/Palm1r/llmqore.git
+    GIT_TAG v0.9.0
+)
+FetchContent_MakeAvailable(LLMQore)
+target_compile_features(YourApp PRIVATE cxx_std_20)
+target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
-Or watch it arrive, which is what you want in a chat panel:
+Start Ollama locally and run `ollama pull llama3.2` if you need the model. This
+`main.cpp` streams the answer to standard output.
 
 ```cpp
-connect(client, &LLMQore::BaseClient::accumulatedReceived,
-        this, [this](const LLMQore::RequestID &, const QString &answer) {
-    m_view->setPlainText(answer);
-});
+#include <LLMQore/OllamaClient.hpp>
+#include <QCoreApplication>
+#include <QTextStream>
 
-client->ask("What is Qt?");
-```
-
-`accumulatedReceived` carries the whole answer so far; `chunkReceived` carries only the new
-delta. Both are emitted on the client's own thread, so a direct connection into a widget or
-model is safe.
-
-→ [Quick Start](docs/quick-start.md)
-
-## Tool calling
-
-Expose a function over data the provider cannot see — the open document, the current
-selection, a local database:
-
-```cpp
-client->tools()->addTool(new SearchCurrentFileTool(client));
-
-conversation.addUser("Where do we handle the timeout?");
-client->ask(conversation);
-```
-
-The client drives the loop: the model requests the tool, `executeAsync` runs, the result is
-sent back, the model answers. `setMaxToolContinuations()` bounds it, ten rounds by default.
-`toolStarted` and `toolResultReady` report progress; `setExecutionGate()` gates each call
-behind a `QFuture<bool>`.
-
-→ [Quick Start](docs/quick-start.md) · [LLM clients](docs/llm-clients.md)
-
-## MCP
-
-### Using external tools
-
-Tools from an MCP server enter the same registry and reach the model through the same
-tool-definition array:
-
-```cpp
-client->tools()->addMcpServer({.name = "filesystem", .command = "npx",
-    .arguments = {"-y", "@modelcontextprotocol/server-filesystem", "/home/user"}});
-
-client->tools()->loadMcpServers(QJsonDocument::fromJson(configData).object());
-```
-
-`loadMcpServers` reads the `mcpServers` object Claude Desktop uses and returns how many
-servers it registered:
-
-```json
+int main(int argc, char *argv[])
 {
-  "mcpServers": {
-    "filesystem": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user"]
-    }
-  }
+    QCoreApplication app(argc, argv);
+    LLMQore::OllamaClient client("http://localhost:11434", {}, "llama3.2");
+
+    QObject::connect(&client, &LLMQore::BaseClient::chunkReceived, &app,
+                     [](const LLMQore::RequestID &, const QString &chunk) {
+        QTextStream(stdout) << chunk << Qt::flush;
+    });
+    QObject::connect(&client, &LLMQore::BaseClient::requestCompleted, &app, [] {
+        QTextStream(stdout) << '\n';
+        QCoreApplication::quit();
+    });
+    QObject::connect(&client, &LLMQore::BaseClient::requestFailed, &app,
+                     [](const LLMQore::RequestID &, const QString &error) {
+        QTextStream(stderr) << error << Qt::endl;
+        QCoreApplication::exit(1);
+    });
+
+    client.ask("What is Qt?");
+    return app.exec();
 }
 ```
 
-### Serving your own tools
+The [Quick Start](docs/quick-start.md) includes a complete CMake project for a cloud
+provider. For a system installation, see [Integration](docs/integration.md#installed).
 
-`McpServer::setToolRegistry` takes the same `ToolsManager` the client uses, so one
-registration serves both the in-process model and any MCP client that connects:
+## Requirements
 
-```cpp
-auto *server = new LLMQore::Mcp::McpServer(
-    new LLMQore::Mcp::McpHttpServerTransport({.port = 8080, .path = "/mcp"}, this),
-    cfg, this);
+- C++20 and CMake 3.21+
+- Qt 5.15 or Qt 6.5+, with Core, Network and Concurrent
+- The Qt Quick demo requires Qt 6
 
-server->setToolRegistry(client->tools());
-server->start();
-```
+[CI](.github/workflows/build_and_test.yml) builds code changes with Qt 6.12.1 on Linux,
+Windows and macOS, and with Qt 5.15.2 on Linux. Unit tests run on Linux. The extended
+matrix also builds Qt 6.8.3 and 6.10.2.
 
-The registry is shared, not copied: a tool added later reaches both sides, and the server
-forwards `toolsChanged` as `notifications/tools/list_changed`.
+## MCP Bridge
 
-Use HTTP inside a running application. `McpStdioServerTransport` takes over the process's
-stdin and stdout, which only works when the process is nothing but an MCP server.
+`mcp-bridge` connects to several upstream MCP servers and exposes their tools through
+one HTTP/SSE endpoint or one stdio server. You can mix upstream transports.
 
-→ [Quick Start](docs/quick-start.md)
-
-### Bridging transports
-
-`mcp-bridge` is a CLI built on the same client and server. It connects to several upstream
-MCP servers and re-exposes their tools behind one HTTP/SSE endpoint or one stdio server,
-for when the upstreams and the client disagree on transport.
+Download a [prebuilt binary](https://github.com/Palm1r/llmqore/releases) with the Qt
+runtime included. Create `bridge.json` using the [configuration guide](docs/mcp-bridge.md#configuration)
+and choose how clients connect.
 
 ```bash
-mcp-bridge bridge.json              # HTTP endpoint
-mcp-bridge --stdio bridge.json      # stdio
+mcp-bridge bridge.json
+mcp-bridge --stdio bridge.json
 ```
 
-Prebuilt binaries on [GitHub Releases](https://github.com/Palm1r/llmqore/releases)
-include the Qt runtime. The badges show downloads per platform across all releases.
+The first command starts an HTTP endpoint. The second serves requests over stdio.
+The badges show downloads per platform across all releases.
 
 [![mcp-bridge downloads for Windows](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-windows-x86_64.zip?label=Windows&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
 [![mcp-bridge downloads for Linux](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-linux-x86_64.tar.gz?label=Linux&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
 [![mcp-bridge downloads for macOS](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-macos-universal.tar.gz?label=macOS&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
-
-→ [MCP Bridge](docs/mcp-bridge.md)
-
-## Local models
-
-`OllamaClient` and `LlamaCppClient` derive from the same `BaseClient` as the hosted
-providers and accept an empty API key:
-
-```cpp
-auto *client = new LLMQore::OllamaClient("http://localhost:11434", {}, "llama3", this);
-```
-
-The conversation, the tools and the signals are the same; only the constructor differs.
-
-→ [Supported providers](#supported-providers)
-
-## Conversation
-
-```cpp
-LLMQore::Conversation conversation;
-conversation.setSystem("Answer in one sentence.");
-conversation.addUser("What is Qt?");
-
-client->ask(conversation);
-```
-
-Providers disagree on nearly every name: `messages` against `contents`, `assistant` against
-`model`, a top-level `system` field against a system message inside the array. One
-`serializeTurn` per provider does the translation, and `CompletionInfo::conversation`
-returns the history including the turns the model added during tool rounds.
-
-A turn holds a list of content, so an image is another block in it:
-
-```cpp
-conversation.addUser({
-    LLMQore::TextContent{"What does this chart show?"},
-    LLMQore::ImageContent::fromBytes(png, "image/png")});
-```
-
-→ [LLM clients](docs/llm-clients.md)
-
-## ACP host
-
-The reverse direction: the agent owns the model and the tool loop, LLMQore is the host.
-It launches Claude Code or Codex over stdio, streams `session/update` as Qt signals, and
-answers the agent's `session/request_permission`, `fs/*` and `terminal/*` calls.
-
-```cpp
-using namespace LLMQore::Acp;
-
-AcpAgentRegistry registry;
-registry.loadFromFile("agents.json");
-
-auto *agent = new AcpClient(
-    registry.config("claude", QDir::currentPath())->createTransport(this), {}, this);
-agent->setFileSystemProvider(new DefaultFileSystemProvider(this));
-agent->setTerminalProvider(new TerminalManager(this));
-
-connect(agent, &AcpClient::agentMessageChunk,
-        this, [](const QString &, const ContentBlock &c) { /* render c.text */ });
-
-agent->connectAndInitialize();   // then newSession() -> prompt()
-```
-
-`AcpAgentRegistry` reads agents from JSON, overridable with `LLMQORE_ACP_AGENTS`. No API
-key travels through the protocol — the agent authenticates itself.
-
-→ [ACP host](docs/acp/architecture.md) · [authentication](docs/acp/authentication.md)
 
 ## Example application
 
@@ -212,53 +116,12 @@ key travels through the protocol — the agent authenticates itself.
 [`example-chat`](example/Main.qml) is a Qt Quick application demonstrating LLM chat,
 MCP servers and an ACP agent. Build with `-DLLMQORE_BUILD_EXAMPLES=ON`.
 
-## Supported providers
-
-| Provider | Client class | Streaming | Tools | Images in | Reasoning parsed | Reasoning replayed |
-|---|---|---|---|---|---|---|
-| Anthropic Claude | `ClaudeClient` | ✓ | ✓ | ✓ | ✓ | ✓ signature |
-| OpenAI (Chat Completions) | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| OpenAI (Responses API) | `OpenAIResponsesClient` | ✓ | ✓ | ✓ | ✓ | opt-in |
-| Google AI | `GoogleAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ thought signature |
-| Ollama | `OllamaClient` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Mistral | `OpenAIClient` + `mistralProfile()` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| llama.cpp | `LlamaCppClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| DeepSeek **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
-| Qwen (DashScope) **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
-
-DeepSeek and Qwen (DashScope) may still work with `OpenAIClient`. We do not run integration
-tests against either service, so feature support is unverified (—).
-
-**Reasoning parsed** means thinking blocks reach you as signals. **Reasoning replayed**
-means they go back into the next request in the form that provider requires — without which
-some models reject a continuation that follows a tool call. The Responses API needs
-`store: false` to make this work, so it is a switch rather than a default; see
-[LLM clients](docs/llm-clients.md).
-
-MCP is implemented for the 2025-11-25 spec over stdio and Streamable HTTP — server side:
-tools, resources, resource templates, prompts, completions, sampling, elicitation; client
-side: the same plus roots.
-
-## Requirements
-
-- C++20
-- Qt 5.15 or Qt 6.5+
-- CMake 3.21+
-
-CI builds and tests Qt 6.8.3 and 6.10.2 on Linux, macOS and Windows, and Qt 5.15.2 on
-Linux. Versions inside the stated range but outside that matrix are expected to work and
-are not verified on every commit. The Qt Quick example is Qt 6 only.
-
 ## Documentation
 
-- [Quick Start](docs/quick-start.md) — a complete program, from CMake to QML
-- [LLM clients](docs/llm-clients.md) — conversations, models, tools, headers, escape hatches
-- [Threading](docs/threading.md) — the thread contract, in full
-- [Integration](docs/integration.md) — FetchContent, installed builds, CMake options
-- [MCP Bridge](docs/mcp-bridge.md) — aggregate MCP servers behind one endpoint
-- [MCP coverage](docs/mcp/mcp_protocol_coverage.md) — spec conformance matrix
-- [ACP host](docs/acp/architecture.md) — drive external agents ([as-built notes](docs/acp/implementation-notes.md))
-- [Architecture](docs/architecture.md) — internals, for contributors
+- [LLM clients](docs/llm-clients.md) · [Conversation history](docs/quick-start.md#3-hold-a-conversation) · [Tool calling](docs/quick-start.md#4-let-the-model-call-your-code)
+- [MCP client and server](docs/mcp/architecture.md) · [MCP protocol coverage](docs/mcp/mcp_protocol_coverage.md)
+- [ACP host](docs/acp/architecture.md) · [Authentication](docs/acp/authentication.md) · [Implementation notes](docs/acp/implementation-notes.md)
+- [Integration](docs/integration.md) · [Threading](docs/threading.md) · [Architecture](docs/architecture.md)
 
 ## Support
 
