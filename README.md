@@ -10,23 +10,6 @@
 LLMQore is a Qt/C++ library for calling cloud and local language models, connecting
 to MCP servers, and hosting ACP agents. It works in GUI and console applications.
 
-With Ollama running locally, add this to the constructor of a `QObject` subclass
-to stream a reply to standard output.
-
-```cpp
-auto *client = new LLMQore::OllamaClient("http://127.0.0.1:11434", {}, "llama3.2", this);
-connect(client, &LLMQore::BaseClient::chunkReceived, this,
-        [](const LLMQore::RequestID &, const QString &chunk) {
-    QTextStream(stdout) << chunk << Qt::flush;
-});
-client->ask("What is Qt?");
-```
-
-`chunkReceived` delivers each new piece of text. For the complete reply,
-[`askOnce()`](docs/llm-clients.md#one-shot-or-streaming) returns a `QFuture<CompletionInfo>`.
-
-[Install](#install-and-make-the-first-request) · [Quick Start](docs/quick-start.md) · [MCP Bridge](#mcp-bridge) · [Migrate from 0.8](docs/migration-0.9.md)
-
 ## Supported providers
 
 | Provider or API | Example model ID | C++ client |
@@ -45,10 +28,10 @@ support](docs/llm-clients.md#supported-providers) across clients.
 
 The hosted DeepSeek and Qwen (DashScope) integrations are deprecated.
 
-## Install and make the first request
+## Installation
 
-Add LLMQore to an existing CMake project after `add_executable()`. Replace `YourApp`
-with the name of your target.
+In a [Qt project](#requirements), add the following to `CMakeLists.txt` after
+`add_executable()`. Replace `YourApp` with your target name.
 
 ```cmake
 include(FetchContent)
@@ -62,7 +45,26 @@ target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
+For an installed package, see [Integration](docs/integration.md#installed).
+Upgrading from 0.8? Follow the [migration guide](docs/migration-0.9.md).
+
+## First request
+
 Start Ollama locally and run `ollama pull llama3.2` if you need the model.
+Include `<LLMQore/OllamaClient.hpp>` and `<QTextStream>` in your source file.
+Add this to the constructor of a `QObject` subclass to stream the reply to standard output.
+
+```cpp
+auto *client = new LLMQore::OllamaClient("http://127.0.0.1:11434", {}, "llama3.2", this);
+connect(client, &LLMQore::BaseClient::chunkReceived, this,
+        [](const LLMQore::RequestID &, const QString &chunk) {
+    QTextStream(stdout) << chunk << Qt::flush;
+});
+client->ask("What is Qt?");
+```
+
+`chunkReceived` delivers each new piece of text. For the complete reply,
+[`askOnce()`](docs/llm-clients.md#one-shot-or-streaming) returns a `QFuture<CompletionInfo>`.
 
 <details>
 <summary>Complete main.cpp with streaming and error handling</summary>
@@ -98,8 +100,8 @@ int main(int argc, char *argv[])
 
 </details>
 
-The [Quick Start](docs/quick-start.md) includes a complete CMake project for a cloud
-provider. For a system installation, see [Integration](docs/integration.md#installed).
+For a cloud model, the [Quick Start](docs/quick-start.md) walks through a complete
+CMake project using Claude.
 
 ## Conversations, tools and agents
 
