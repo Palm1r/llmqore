@@ -2,6 +2,9 @@
 
 [![Build and Test](https://github.com/Palm1r/llmqore/actions/workflows/build_and_test.yml/badge.svg?branch=main)](https://github.com/Palm1r/llmqore/actions/workflows/build_and_test.yml)
 ![GitHub Tag](https://img.shields.io/github/v/tag/Palm1r/llmqore)
+[![Qt 5.15](https://img.shields.io/badge/Qt-5.15-41CD52?logo=qt)](#requirements)
+[![Qt 6.5+](https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt)](#requirements)
+[![GitHub release downloads](https://img.shields.io/github/downloads/Palm1r/llmqore/total?label=release%20downloads)](https://github.com/Palm1r/llmqore/releases)
 
 Qt/C++ library for cloud and local LLM providers, MCP clients and servers, and ACP agents.
 Streaming deltas arrive as Qt signals on the object's own thread, async results as
