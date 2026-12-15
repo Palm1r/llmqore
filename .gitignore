@@ -57,6 +57,8 @@ compile_commands.json
 
 /build-*/
 /build*/
+/test_package/build/
+CMakeUserPresets.json
 .qodeassist/
 .qtcreator/
 .claude/
