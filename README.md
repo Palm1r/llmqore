@@ -8,7 +8,9 @@
 [![MIT License](https://img.shields.io/github/license/Palm1r/llmqore)](LICENSE)
 
 LLMQore is a Qt/C++ library for cloud and local language models, MCP clients
-and servers, and ACP coding agents. You can use each part independently.
+and servers, and ACP coding agents. It also includes **MCP Bridge**, a standalone
+command-line tool that combines MCP servers and translates between HTTP and
+stdio. You can use each part independently.
 
 ## What it does
 
@@ -19,7 +21,9 @@ and servers, and ACP coding agents. You can use each part independently.
   a database through your C++ functions. Your app can ask for approval before a tool runs.
 - **[MCP client and server](#mcp)** — Use the Model Context Protocol to call tools
   from other applications or publish your own tools, resources and prompts.
-  [MCP Bridge](#mcp-bridge) brings several servers together behind one endpoint.
+- **[MCP Bridge](#mcp-bridge)** — Combine tools from several servers behind one
+  endpoint. HTTP-only clients can use local command-line servers (stdio), and
+  stdio-only clients can reach HTTP servers.
 - **[ACP host](#acp-host)** — Use the Agent Client Protocol to run Claude Code,
   Codex or another coding agent in your editor. Show replies and tool calls,
   handle permission requests and provide access to editor buffers or a terminal.
@@ -267,20 +271,25 @@ elicitation and client roots.
 
 ### MCP Bridge
 
-If your app can connect to only one MCP server, `mcp-bridge` lets it use tools
-from several. The bridge can also connect an app that uses HTTP to a server
-that uses standard input and output (stdio).
+Download [MCP Bridge](https://github.com/Palm1r/llmqore/releases) with the Qt runtime
+included. List your servers in [`bridge.json`](docs/mcp-bridge.md#configuration).
+Your client sees their tools as one list.
 
-Download a [prebuilt binary](https://github.com/Palm1r/llmqore/releases) with the Qt
-runtime included. Create `bridge.json` using the [configuration guide](docs/mcp-bridge.md#configuration)
-and choose how clients connect.
+**If your client only accepts a URL**, run the bridge yourself. It launches
+local servers over standard input and output (stdio) and exposes their tools
+at `http://127.0.0.1:8808/mcp` by default.
 
 ```bash
 mcp-bridge bridge.json
+```
+
+**If your client can only launch a local command**, configure it to start
+the bridge over stdio. The bridge connects to the HTTP servers in your config.
+
+```bash
 mcp-bridge --stdio bridge.json
 ```
 
-The first command starts an HTTP endpoint. The second serves requests over stdio.
 The badges show downloads per platform across all releases.
 
 [![mcp-bridge downloads for Windows](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-windows-x86_64.zip?label=Windows&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
