@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 258" width="880" height="258" role="img" aria-labelledby="title desc">
+  <title id="title">An ACP session in a Qt editor</title>
+  <desc id="desc">The editor sends a prompt. The coding agent streams updates and can request permission. The editor returns the user's decision.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#172638"/>
+      <stop offset="1" stop-color="#101925"/>
+    </linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#86a6c7" opacity=".16"/>
+    </pattern>
+  </defs>
+  <rect width="880" height="258" rx="16" fill="url(#surface)"/>
+  <rect width="880" height="258" rx="16" fill="url(#dots)"/>
+  <g stroke="#445a72" fill="#213247">
+    <rect x="24" y="24" width="208" height="210" rx="12"/>
+    <rect x="648" y="24" width="208" height="210" rx="12"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4">
+    <g stroke="#86b9fb">
+      <rect x="73" y="55" width="110" height="78" rx="7" fill="#132333"/>
+      <path d="M73 72H183M101 72V133M82 64H84M91 64H93M83 85H91M83 95H91M83 105H91"/>
+      <path d="M115 85H151M115 116H137" stroke="#65e4cf"/>
+      <path d="M127 95H169M127 105H155" stroke="#b7a8ff"/>
+    </g>
+    <g stroke="#65e4cf">
+      <rect x="697" y="55" width="110" height="78" rx="7" fill="#132333"/>
+      <path d="M697 72H807M706 64H708M715 64H717"/>
+      <path d="M713 88L727 102L713 116M738 116H767" stroke-width="4" fill="none"/>
+    </g>
+    <g fill="none">
+      <path d="M254 59H626L616 52M626 59L616 66" stroke="#86b9fb"/>
+      <path d="M626 113H254L264 106M254 113L264 120" stroke="#65e4cf"/>
+      <path d="M626 167H254L264 160M254 167L264 174" stroke="#f6bd70"/>
+      <path d="M254 221H626L616 214M626 221L616 228" stroke="#86b9fb"/>
+    </g>
+  </g>
+  <g font-family="system-ui, sans-serif" text-anchor="middle" fill="#f3f7fc">
+    <text x="128" y="171" font-size="21" font-weight="600">Qt editor</text>
+    <text x="128" y="197" font-size="16" fill="#bed8f7">ACP host</text>
+    <text x="752" y="171" font-size="21" font-weight="600">Coding agent</text>
+    <text x="752" y="197" font-size="16" fill="#98eadc">Separate process</text>
+    <g font-size="18" font-weight="500">
+      <text x="440" y="46">Prompt</text>
+      <text x="440" y="100">Streaming reply and tool updates</text>
+      <text x="440" y="154" fill="#f8cd96">Permission request</text>
+      <text x="440" y="208">Approve or decline</text>
+    </g>
+  </g>
+</svg>

@@ -1,10 +1,12 @@
 # Quick Start
 
-A working console program in six steps, then the same client wired into QML. Every snippet
-is complete — nothing is elided.
+Steps 1 and 2 build a Qt 6 console app with LLMQore 0.9.0. The remaining sections
+show how to extend it with conversation history, tools, MCP and a QML interface.
 
 For the full reference of what a client can do, see [LLM clients](llm-clients.md). Read
 [the thread contract](threading.md) before touching a client from more than one thread.
+
+Upgrading from 0.8? Review the [migration guide](migration-0.9.md).
 
 ## 1. Build against LLMQore
 
@@ -19,7 +21,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network Concurrent)
 include(FetchContent)
 FetchContent_Declare(
     LLMQore
-    GIT_REPOSITORY https://github.com/palm1r/llmqore.git
+    GIT_REPOSITORY https://github.com/Palm1r/llmqore.git
     GIT_TAG v0.9.0
 )
 FetchContent_MakeAvailable(LLMQore)
@@ -48,7 +50,7 @@ int main(int argc, char *argv[])
     auto *client = new LLMQore::ClaudeClient(
         "https://api.anthropic.com",
         qEnvironmentVariable("CLAUDE_API_KEY"),
-        "claude-sonnet-4-5",
+        qEnvironmentVariable("CLAUDE_MODEL"),
         &app);
 
     QObject::connect(client, &LLMQore::BaseClient::chunkReceived,
@@ -72,8 +74,10 @@ int main(int argc, char *argv[])
 }
 ```
 
+Set `CLAUDE_API_KEY` and `CLAUDE_MODEL` in your environment. Use a model ID available
+to your account. Then build and run the program.
+
 ```bash
-export CLAUDE_API_KEY=sk-...
 cmake -B build && cmake --build build && ./build/hello-llm
 ```
 
@@ -143,11 +147,14 @@ client->ask(conversation, {{"temperature", 0.2}});
 
 ## 4. Let the model call your code
 
-Subclass `BaseTool`:
+Save this `BaseTool` subclass in `GetWeatherTool.hpp` next to `main.cpp`.
+It returns sample weather data locally.
 
 ```cpp
-#include <LLMQore/BaseTool.hpp>
+#pragma once
+
 #include <LLMQore/Tools>
+#include <QJsonArray>
 #include <QtConcurrent>
 
 class GetWeatherTool : public LLMQore::BaseTool
@@ -180,12 +187,22 @@ public:
 };
 ```
 
-`<LLMQore/Tools>` is what brings in `ToolsManager`; `<LLMQore/Clients>` only forward-declares
-it. Register the tool and ask:
+Append these lines to `CMakeLists.txt`. The tool uses `QtConcurrent::run` and
+`Q_OBJECT`, so the application needs Qt Concurrent and the Qt meta-object compiler.
+
+```cmake
+target_sources(hello-llm PRIVATE GetWeatherTool.hpp)
+target_link_libraries(hello-llm PRIVATE Qt6::Concurrent)
+set_target_properties(hello-llm PROPERTIES AUTOMOC ON)
+```
+
+Add `#include "GetWeatherTool.hpp"` at the top of `main.cpp`. Replace the
+`client->ask(...)` line from step 2 with the following code.
 
 ```cpp
 client->tools()->addTool(new GetWeatherTool(client));
 
+LLMQore::Conversation conversation;
 conversation.addUser("What's the weather in Berlin?");
 client->ask(conversation);
 ```
@@ -196,8 +213,9 @@ loop is bounded — ten rounds per request by default, `setMaxToolContinuations(
 
 ## 5. Borrow someone else's tools
 
-An MCP server is a process that offers tools. Point the client at one and its tools join
-the same set:
+Include `<LLMQore/Tools>` in `main.cpp`. To connect to a local MCP server,
+register it before making a request. Replace `/home/user` with the directory you
+want the filesystem server to expose.
 
 ```cpp
 client->tools()->addMcpServer({
@@ -206,12 +224,20 @@ client->tools()->addMcpServer({
     .arguments = {"-y", "@modelcontextprotocol/server-filesystem", "/home/user"}});
 ```
 
-Or load a config in the format Claude Desktop uses:
+You can also load a Claude Desktop configuration. Include `<QFile>` and
+`<QJsonDocument>` for this example.
 
 ```cpp
 QFile file("mcp_servers.json");
-file.open(QIODevice::ReadOnly);
-client->tools()->loadMcpServers(QJsonDocument::fromJson(file.readAll()).object());
+if (!file.open(QIODevice::ReadOnly)) {
+    QTextStream(stderr) << file.errorString() << Qt::endl;
+    return 1;
+}
+const auto configDoc = QJsonDocument::fromJson(file.readAll());
+if (!configDoc.isObject() || !client->tools()->loadMcpServers(configDoc.object())) {
+    QTextStream(stderr) << "No MCP servers loaded" << Qt::endl;
+    return 1;
+}
 ```
 
 ```json
@@ -229,17 +255,17 @@ client->tools()->loadMcpServers(QJsonDocument::fromJson(file.readAll()).object()
 }
 ```
 
-`GetWeatherTool` and the filesystem tools are now indistinguishable to the model.
+Discovery is asynchronous. If the first prompt needs remote tools, send it after
+`ToolsManager::mcpToolsSynced` reports tools for the server. Handle
+`ToolsManager::mcpServerInitFailed` if the server cannot start.
 
 ## 6. Offer your tools to someone else
 
-The same set can point outward. Hand the registry to an MCP server and an external agent —
-Claude Desktop, Claude Code, an editor — can call your application's tools while your own
-model keeps calling them too:
+Include `<LLMQore/Mcp>` and `<LLMQore/Tools>` at the top of `main.cpp`.
+Share the client's registry with an HTTP server so external clients can call the
+same tools. Keep the application's event loop running while the server is in use.
 
 ```cpp
-#include <LLMQore/Mcp>
-
 LLMQore::Mcp::HttpServerConfig httpConfig;
 httpConfig.port = 8080;
 httpConfig.path = "/mcp";
@@ -254,8 +280,8 @@ server->setToolRegistry(client->tools());
 server->start();
 ```
 
-Two lines beyond what you already had. Tools added later show up by themselves — the server
-forwards `toolsChanged` as `notifications/tools/list_changed`.
+The server forwards `toolsChanged` as `notifications/tools/list_changed` when the
+registry changes.
 
 Use **HTTP** here. `McpStdioServerTransport` takes over the process's stdin and stdout,
 which is right for a program that is nothing but an MCP server and wrong for one that has a
@@ -277,7 +303,7 @@ public:
         : QObject(parent)
         , m_client(new LLMQore::ClaudeClient(
               "https://api.anthropic.com", qEnvironmentVariable("CLAUDE_API_KEY"),
-              "claude-sonnet-4-5", this))
+              qEnvironmentVariable("CLAUDE_MODEL"), this))
     {
         connect(m_client, &LLMQore::BaseClient::chunkReceived, this,
                 [this](const LLMQore::RequestID &, const QString &chunk) {
