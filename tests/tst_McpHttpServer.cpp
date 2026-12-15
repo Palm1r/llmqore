@@ -997,6 +997,57 @@ TEST_F(McpHttpServerTest, ARejectedVersionIsNeverUsedForListeningOrSessionCleanu
     EXPECT_FALSE(cleanup.request.hasRawHeader("MCP-Protocol-Version"));
 }
 
+TEST_F(McpHttpServerTest, ReconnectingDuringInitializedNotificationOnlyPublishesTheNewSession)
+{
+    FakeHttpTransport http;
+    HttpTransportConfig cfg;
+    cfg.endpoint = QUrl("https://mcp.local/mcp");
+    McpStreamableHttpTransport transport(cfg, &http);
+    McpClient client(&transport);
+    const auto answer = [&http](const QString &name) {
+        InitializeResult result;
+        result.protocolVersion = QStringLiteral("2025-06-18");
+        result.serverInfo = {name, "1"};
+        const QJsonObject reply{
+            {"jsonrpc", "2.0"},
+            {"id", http.lastStreamRequest("POST").payload().value("id")},
+            {"result", result.toJson()},
+        };
+        http.respondToLastStream(200, compact(reply));
+    };
+    QStringList initialized;
+    QObject::connect(&client, &McpClient::initialized, &client, [&](const InitializeResult &info) {
+        initialized.append(info.serverInfo.name);
+    });
+    QFuture<InitializeResult> retry;
+    int errors = 0;
+    QObject::connect(&client, &McpClient::errorOccurred, &client, [&]() {
+        if (++errors != 1)
+            return;
+        http.refuseStreams({});
+        client.shutdown();
+        retry = client.connectAndInitialize();
+        answer(QStringLiteral("new"));
+        spin();
+        EXPECT_TRUE(retry.isFinished());
+    });
+
+    const auto first = client.connectAndInitialize();
+    http.refuseStreams("POST");
+    answer(QStringLiteral("old"));
+    spin();
+
+    ASSERT_EQ(http.refusedStreams(), 1);
+    ASSERT_EQ(errors, 1);
+    ASSERT_TRUE(first.isFinished());
+    EXPECT_THROW(first.result(), Rpc::TransportError);
+    ASSERT_TRUE(retry.isFinished());
+    EXPECT_EQ(retry.result().serverInfo.name, "new");
+    EXPECT_EQ(initialized, QStringList{QStringLiteral("new")});
+    EXPECT_EQ(client.serverInfo().serverInfo.name, "new");
+    EXPECT_TRUE(client.isInitialized());
+}
+
 TEST_F(McpHttpServerTest, LatestSpecOpensAListenStreamOnceInitialized)
 {
     FakeHttpTransport http;

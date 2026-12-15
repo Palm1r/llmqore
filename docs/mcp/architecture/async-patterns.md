@@ -76,14 +76,22 @@ flowchart LR
 
 ## Completing a handshake
 
-`ProtocolPeer::handshakeAs` checks the connection generation before decoding the
-reply. The client validates the version during decoding. Only a successful decode
-on the same connection enables gated requests and invokes the ready callback.
-The callback receives a local result that also becomes the value of the future.
+For both MCP and ACP, a new handshake supersedes the previous attempt. The session
+abandons an unanswered `initialize` request without sending a cancellation
+notification. The previous future fails with `Rpc::TransportError` and the new
+attempt receives no error signal from the old one. If the transport closes during
+the current attempt, the client emits `errorOccurred` unless it already forwarded
+a transport error.
 
-The future helpers detach a finished watcher from its context and schedule its
-deletion before calling application code. A direct signal handler can destroy the
-client during that callback while the helper still completes the returned future.
+`ProtocolPeer::handshakeAs` checks the attempt and connection before decoding the
+reply and again before enabling requests. MCP sends `notifications/initialized`
+between those checks. If a signal handler reconnects during that send, only the
+new attempt can update `serverInfo()` and emit `initialized`.
+
+The handshake watcher outlives the peer when necessary. If the client is destroyed
+before the watcher handles the reply, the future fails with `Rpc::TransportError`.
+Once `initialized` is emitted, its handler can destroy the client and the future
+still returns the local result.
 
 ## Rules for new code
 

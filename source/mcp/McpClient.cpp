@@ -268,14 +268,12 @@ QFuture<InitializeResult> McpClient::connectAndInitialize(std::chrono::milliseco
             const auto reply = result.toObject();
             m_peer->requireKnownVersion(
                 reply.value("protocolVersion").toString(), knownProtocolVersions());
-            return InitializeResult::fromJson(reply);
+            const auto info = InitializeResult::fromJson(reply);
+            m_peer->notify(QLatin1String(Method::Initialized));
+            return info;
         },
         [this](const InitializeResult &result) {
             m_initResult = result;
-            const QPointer<McpClient> client(this);
-            m_peer->notify(QLatin1String(Method::Initialized));
-            if (!client || !m_peer->isInitialized())
-                throw Rpc::TransportError(QStringLiteral("Disconnected during initialize"));
             emit initialized(result);
         });
 }

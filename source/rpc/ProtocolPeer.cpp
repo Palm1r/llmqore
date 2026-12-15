@@ -15,17 +15,29 @@ constexpr const char *kPing = "ping";
 
 } // namespace
 
+struct ProtocolPeer::Session final : JsonRpcSession
+{
+    using JsonRpcSession::JsonRpcSession;
+
+    quint64 handshakeGeneration = 0;
+    QString handshakeId;
+    bool transportErrorReported = false;
+};
+
 ProtocolPeer::ProtocolPeer(Transport *transport, QObject *parent)
     : QObject(parent)
     , m_transport(transport)
-    , m_session(new JsonRpcSession(transport, this))
+    , m_session(new Session(transport, this))
 {
     if (m_transport) {
         connect(m_transport, &Transport::closed, this, [this]() {
             m_initialized = false;
             emit closed();
         });
-        connect(m_transport, &Transport::errorOccurred, this, &ProtocolPeer::errorOccurred);
+        connect(m_transport, &Transport::errorOccurred, this, [this](const QString &reason) {
+            m_session->transportErrorReported = true;
+            emit errorOccurred(reason);
+        });
     }
 
     m_session->setRequestHandler(
@@ -35,6 +47,11 @@ ProtocolPeer::ProtocolPeer(Transport *transport, QObject *parent)
 }
 
 ProtocolPeer::~ProtocolPeer() = default;
+
+JsonRpcSession *ProtocolPeer::session() const
+{
+    return m_session;
+}
 
 void ProtocolPeer::open()
 {
@@ -59,17 +76,58 @@ QFuture<QJsonValue> ProtocolPeer::handshake(
         [](const QJsonValue &) {});
 }
 
+QFuture<QJsonValue> ProtocolPeer::sendHandshake(
+    quint64 generation,
+    const QString &method,
+    const QJsonObject &params,
+    std::chrono::milliseconds timeout)
+{
+    const QPointer<ProtocolPeer> peer(this);
+    m_session->handshakeGeneration = generation;
+    m_session->transportErrorReported = false;
+    const QString previous = std::exchange(m_session->handshakeId, {});
+    if (!previous.isEmpty())
+        m_session->cancelRequest(previous);
+
+    if (peer && generation == m_session->m_connectionGeneration)
+        open();
+    if (!peer || generation != m_session->m_connectionGeneration)
+        return LLMQore::failedFuture<QJsonValue>(TransportError(QStringLiteral("Transport closed")));
+
+    auto request = m_session->sendRequestImpl(method, params, timeout, false);
+    if (peer) {
+        if (generation == m_session->m_connectionGeneration)
+            m_session->handshakeId = std::move(request.requestId);
+        else
+            m_session->cancelRequest(request.requestId);
+    }
+    return request.future;
+}
+
+void ProtocolPeer::requireCurrentHandshake(quint64 generation)
+{
+    if (generation != m_session->handshakeGeneration)
+        throw TransportError(QStringLiteral("Handshake superseded"));
+    if (generation == m_session->m_connectionGeneration && m_transport && m_transport->isOpen())
+        return;
+
+    const QString message = QStringLiteral("Transport closed during handshake");
+    if (!m_session->transportErrorReported)
+        emit errorOccurred(message);
+    throw TransportError(message);
+}
+
 QJsonValue ProtocolPeer::handshakeResult(
     quint64 generation, const QFuture<QJsonValue> &response)
 {
-    if (generation != m_session->m_connectionGeneration)
-        throw TransportError(QStringLiteral("Connection closed or handshake superseded"));
-
+    requireCurrentHandshake(generation);
+    m_session->handshakeId.clear();
     try {
-        const QJsonValue result = LLMQore::detail::futureResultOrRethrow(response);
-        if (!m_transport || !m_transport->isOpen())
-            throw TransportError(QStringLiteral("Transport closed during handshake"));
-        return result;
+        return LLMQore::detail::futureResultOrRethrow(response);
+    } catch (const TransportError &e) {
+        if (!m_session->transportErrorReported)
+            emit errorOccurred(e.message());
+        throw;
     } catch (const JsonRpcException &e) {
         emit errorOccurred(e.message());
         throw;
