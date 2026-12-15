@@ -56,15 +56,18 @@ for Google. Setting `stream` yourself has no effect; the mode wins.
 
 ## One-shot or streaming
 
-`askOnce()` returns a future and skips the signals entirely:
+`askOnce()` returns a `QFuture`. Include `<LLMQore/FutureUtils.hpp>` to use
+the same callbacks on Qt 5 and Qt 6.
 
 ```cpp
-client->askOnce(conversation).then(this, [this](const LLMQore::CompletionInfo &result) {
-    m_conversation = result.conversation;
-    m_view->setPlainText(result.fullText);
-}).onFailed(this, [this](const std::exception &e) {
-    m_view->setPlainText(QString::fromUtf8(e.what()));
-});
+LLMQore::compat(client->askOnce(conversation))
+    .then(this, [this](const LLMQore::CompletionInfo &result) {
+        m_conversation = result.conversation;
+        m_view->setPlainText(result.fullText);
+    })
+    .onFailed(this, [this](const std::exception &e) {
+        m_view->setPlainText(QString::fromUtf8(e.what()));
+    });
 ```
 
 It resolves with the same `CompletionInfo` that `requestFinalized` carries, and rejects on
@@ -84,14 +87,25 @@ client->cancelRequest(id);
 
 ## Models
 
+Call `listModels()` to see which models your provider or local server offers.
+Include `<LLMQore/FutureUtils.hpp>` for `LLMQore::compat()` and `<QDebug>` for
+the output. Here `client` is a pointer to your provider client.
+
 ```cpp
-client->listModels().then([](const QList<LLMQore::ModelInfo> &models) {
-    for (const auto &model : models)
-        qDebug() << model.id << model.displayName;
-});
+LLMQore::compat(client->listModels())
+    .then(client, [client](const QList<LLMQore::ModelInfo> &models) {
+        for (const auto &model : models)
+            qDebug() << model.id << model.displayName;
+
+        const auto selected = client->cachedModel(client->model());
+        if (selected && selected->maxOutputTokens)
+            qDebug() << "Maximum output tokens" << *selected->maxOutputTokens;
+    });
 ```
 
-`ModelInfo` carries limits and capabilities where the provider publishes them:
+A successful `listModels()` fills the client's cache before the callback runs.
+The example then looks up the selected model. `ModelInfo` includes limits and
+capabilities when the provider publishes them.
 
 ```cpp
 struct ModelInfo {
@@ -109,14 +123,6 @@ struct ModelInfo {
 Every optional field is `nullopt` unless the provider's model endpoint reports it. Today
 only Anthropic does; OpenAI, Google and Ollama return identifiers and little else. `nullopt`
 means "not published", never "not supported".
-
-A successful `listModels()` fills a cache on the client:
-
-```cpp
-client->listModels();
-if (auto model = client->cachedModel("claude-opus-4-6"))
-    qDebug() << model->maxOutputTokens.value_or(-1);
-```
 
 `ClaudeClient` uses that cache: once warm, a conversation request asks for the model's own
 maximum instead of the built-in `kDefaultMaxTokens`. Nothing in the request path waits on
