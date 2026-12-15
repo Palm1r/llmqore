@@ -3076,7 +3076,7 @@ TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)
     config.endpoint = http.endpoint();
     McpStreamableHttpTransport firstTransport(config);
     McpClient first(&firstTransport);
-    waitForVoidFuture(first.connectAndInitialize());
+    waitForFuture(first.connectAndInitialize());
     ASSERT_TRUE(first.isInitialized());
     EXPECT_TRUE(changes.isEmpty());
     const QString session = firstTransport.sessionId();
@@ -3097,7 +3097,7 @@ TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)
     QObject::connect(&server, &McpServer::clientInitialized, &second, [&]() {
         levelAtInitialization = server.currentLogLevel();
     });
-    waitForVoidFuture(second.connectAndInitialize());
+    waitForFuture(second.connectAndInitialize());
     ASSERT_TRUE(second.isInitialized());
     ASSERT_EQ(secondTransport.sessionId(), http.transport.sessionId());
     EXPECT_EQ(levelAtInitialization, "info");
