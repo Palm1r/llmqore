@@ -12,21 +12,34 @@ and servers, and ACP coding agents. It also includes **MCP Bridge**, a standalon
 command-line tool that combines MCP servers and translates between HTTP and
 stdio. You can use each part independently.
 
+**[See the Qt Quick demo](#example-application)** · [Compare providers](#supported-providers) · [Install](#installation) · [Quick Start](docs/quick-start.md)
+
 ## What it does
 
-- **[LLM REST API](#llm-rest-api)** — Stream replies into a chat panel or get the
-  whole answer at once. Send images, track token usage, cancel a request and
-  [keep the same conversation](#conversation) when switching providers.
-- **[Tool calling](#tool-calling)** — Let a model search an open document or query
-  a database through your C++ functions. Your app can ask for approval before a tool runs.
-- **[MCP client and server](#mcp)** — Use the Model Context Protocol to call tools
-  from other applications or publish your own tools, resources and prompts.
+<a href="#example-application"><img align="right" width="43%" src="docs/images/example-chat.png" alt="Qt Quick demo showing the calculator tool working out how many frames an animation needs" /></a>
+
+- **[LLM REST API](#llm-rest-api)** — Stream replies into a chat panel, send
+  images, track token usage and cancel requests.
+- **[Tool calling](#tool-calling)** — Let a model call your C++ functions to
+  search a document or query a database. Ask for approval before a tool runs.
+- **[MCP client and server](#mcp)** — Call tools in other apps or share your
+  own tools, resources and prompts through the Model Context Protocol.
 - **[MCP Bridge](#mcp-bridge)** — Combine tools from several servers behind one
   endpoint. HTTP-only clients can use local command-line servers (stdio), and
   stdio-only clients can reach HTTP servers.
-- **[ACP host](#acp-host)** — Use the Agent Client Protocol to run Claude Code,
-  Codex or another coding agent in your editor. Show replies and tool calls,
-  handle permission requests and provide access to editor buffers or a terminal.
+- **[ACP host](#acp-host)** — Connect your editor to Claude Code, Codex or
+  another coding agent through the Agent Client Protocol. Show tool calls,
+  handle permissions and share unsaved edits.
+
+## Designed for Qt applications
+
+Use LLMQore with **Qt Widgets**, **Qt Quick** or in a **headless service**.
+The library needs only Qt Core, Network and Concurrent.
+
+Stream replies through Qt signals or get the complete answer as a `QFuture`.
+Clients follow Qt's `QObject` ownership and [threading rules](docs/threading.md).
+Switch providers without changing your UI or losing the [conversation](#conversation).
+For offline tests, [supply your own HTTP transport](docs/architecture/networking.md#httptransport).
 
 ## Supported providers
 
@@ -271,6 +284,8 @@ elicitation and client roots.
 
 ### MCP Bridge
 
+![MCP Bridge gives a client one list of tools from local stdio servers and HTTP servers. The client connects over HTTP or stdio.](docs/images/mcp-bridge.svg)
+
 Download [MCP Bridge](https://github.com/Palm1r/llmqore/releases) with the Qt runtime
 included. List your servers in [`bridge.json`](docs/mcp-bridge.md#configuration).
 Your client sees their tools as one list.
@@ -302,6 +317,8 @@ The **Agent Client Protocol** lets a Qt editor host a coding agent such as
 Claude Code or Codex. The agent runs as a separate process over stdio. It
 chooses the model and runs its tools. Your editor sends prompts, displays
 streaming replies and tool activity, and handles permission requests.
+
+![An editor sends a prompt to a coding agent over ACP. The agent streams updates and can request permission to use a tool. The editor sends back the user's decision.](docs/images/acp-session.svg)
 
 For example, an agent can ask to read a file that has unsaved edits. Your
 file system provider can return the text from the open editor buffer.
@@ -390,11 +407,22 @@ Keep the session ID for follow-up prompts. Use `toolCallStarted` and
 
 ## Example application
 
-<img width="912" alt="example-chat" src="https://github.com/user-attachments/assets/2fb1ea83-1d2d-4016-9c87-56180dbf3301" />
+The [Qt Quick demo](example/Main.qml) lets you switch models, inspect tool
+calls, connect to MCP servers and chat with an ACP agent in one window.
 
-[`example-chat`](example/Main.qml) shows how to switch models, use MCP tools and
-work with an ACP agent in one window. Build it with Qt 6, Qt Quick and
-`-DLLMQORE_BUILD_EXAMPLES=ON`.
+![The demo's tool drawer lists Calculator, Date & Time and System Info alongside a sample conversation.](docs/images/example-tools.png)
+
+To build `example-chat` from a checkout, use Qt 6 with Qt Quick and run
+these commands from the repository root.
+
+```bash
+cmake -S . -B build -DQT_VERSION_MAJOR=6 -DLLMQORE_BUILD_EXAMPLES=ON -DLLMQORE_BUILD_TESTS=OFF
+cmake --build build --target example-chat
+```
+
+Run `example-chat` in Qt Creator or look under `build/example` for the
+executable. To try a local model, select [Ollama](#first-request-with-ollama)
+and choose a model you've downloaded.
 
 ## Documentation
 

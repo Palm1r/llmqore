@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 224" width="880" height="224" role="img" aria-labelledby="title desc">
+  <title id="title">Connecting MCP servers through one bridge</title>
+  <desc id="desc">A client connects to MCP Bridge over HTTP or stdio. The bridge lists tools from both a local command and a network server.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#172638"/>
+      <stop offset="1" stop-color="#101925"/>
+    </linearGradient>
+    <linearGradient id="bridge" x2="0" y2="1">
+      <stop stop-color="#174446"/>
+      <stop offset="1" stop-color="#17343e"/>
+    </linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#86a6c7" opacity=".16"/>
+    </pattern>
+  </defs>
+  <rect width="880" height="224" rx="16" fill="url(#surface)"/>
+  <rect width="880" height="224" rx="16" fill="url(#dots)"/>
+  <g fill="none" stroke-width="2.5">
+    <path d="M223 112H313" stroke="#86b9fb"/>
+    <path d="M535 96H558Q574 96 574 80V76Q574 60 590 60H622" stroke="#f6bd70"/>
+    <path d="M535 128H558Q574 128 574 144V148Q574 164 590 164H622" stroke="#b7a8ff"/>
+  </g>
+  <g fill="#213247" stroke="#445a72">
+    <rect x="24" y="42" width="199" height="140" rx="12"/>
+    <rect x="622" y="20" width="234" height="80" rx="12"/>
+    <rect x="622" y="124" width="234" height="80" rx="12"/>
+  </g>
+  <rect x="313" y="32" width="222" height="160" rx="14" fill="url(#bridge)" stroke="#5ed7c4" stroke-width="1.5"/>
+  <g fill="#86b9fb">
+    <circle cx="223" cy="112" r="4"/><circle cx="313" cy="112" r="4"/>
+  </g>
+  <g fill="#f6bd70">
+    <circle cx="535" cy="96" r="4"/><circle cx="622" cy="60" r="4"/>
+  </g>
+  <g fill="#b7a8ff">
+    <circle cx="535" cy="128" r="4"/><circle cx="622" cy="164" r="4"/>
+  </g>
+  <g fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#86b9fb">
+      <path d="M109 61H138Q144 61 144 67V83Q144 89 138 89H121L110 98V89H109Q103 89 103 83V67Q103 61 109 61Z"/>
+      <path d="M113 71H134M113 79H126"/>
+    </g>
+    <g stroke="#65e4cf">
+      <path d="M407 79H416M432 79H437Q443 79 443 73V64M437 79Q443 79 443 85V94"/>
+      <rect x="395" y="73" width="12" height="12" rx="3"/>
+      <rect x="416" y="71" width="16" height="16" rx="4" fill="#206960"/>
+      <rect x="437" y="52" width="12" height="12" rx="3"/>
+      <rect x="437" y="94" width="12" height="12" rx="3"/>
+    </g>
+    <g stroke="#f6bd70">
+      <rect x="641" y="45" width="36" height="30" rx="5"/>
+      <path d="M649 54L655 60L649 66M660 66H669"/>
+    </g>
+    <g stroke="#b7a8ff" stroke-width="2.2">
+      <circle cx="659" cy="164" r="17"/>
+      <ellipse cx="659" cy="164" rx="7" ry="17"/>
+      <path d="M642 164H676M645 155H673M645 173H673"/>
+    </g>
+  </g>
+  <g font-family="system-ui, sans-serif" fill="#f3f7fc">
+    <g text-anchor="middle">
+      <text x="123" y="128" font-size="20" font-weight="600">MCP client</text>
+      <text x="123" y="154" font-size="16" fill="#bed8f7">HTTP or stdio</text>
+      <text x="424" y="139" font-size="22" font-weight="650">MCP Bridge</text>
+      <text x="424" y="164" font-size="16" fill="#98eadc">One tool list</text>
+    </g>
+    <text x="694" y="55" font-size="18" font-weight="600">Local command</text>
+    <text x="694" y="79" font-size="16" fill="#f8cd96">stdio</text>
+    <text x="694" y="159" font-size="18" font-weight="600">Network server</text>
+    <text x="694" y="183" font-size="16" fill="#d3caff">HTTP or SSE</text>
+  </g>
+</svg>
