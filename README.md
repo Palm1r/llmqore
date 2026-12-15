@@ -1,10 +1,11 @@
 # LLMQore
 
 [![Build and Test](https://github.com/Palm1r/llmqore/actions/workflows/build_and_test.yml/badge.svg?branch=main)](https://github.com/Palm1r/llmqore/actions/workflows/build_and_test.yml)
-![GitHub Tag](https://img.shields.io/github/v/tag/Palm1r/llmqore)
+[![GitHub Tag](https://img.shields.io/github/v/tag/Palm1r/llmqore)](https://github.com/Palm1r/llmqore/tags)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus)](#requirements)
 [![Qt 5.15](https://img.shields.io/badge/Qt-5.15-41CD52?logo=qt)](#requirements)
 [![Qt 6.5+](https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt)](#requirements)
-[![GitHub release downloads](https://img.shields.io/github/downloads/Palm1r/llmqore/total?label=release%20downloads)](https://github.com/Palm1r/llmqore/releases)
+[![MIT License](https://img.shields.io/github/license/Palm1r/llmqore)](LICENSE)
 
 Qt/C++ library for cloud and local LLM providers, MCP clients and servers, and ACP agents.
 Streaming deltas arrive as Qt signals on the object's own thread, async results as
@@ -129,8 +130,12 @@ mcp-bridge bridge.json              # HTTP endpoint
 mcp-bridge --stdio bridge.json      # stdio
 ```
 
-Prebuilt binaries with the Qt runtime bundled are on
-[Releases](https://github.com/Palm1r/llmqore/releases).
+Prebuilt binaries on [GitHub Releases](https://github.com/Palm1r/llmqore/releases)
+include the Qt runtime. The badges show downloads per platform across all releases.
+
+[![mcp-bridge downloads for Windows](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-windows-x86_64.zip?label=Windows&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
+[![mcp-bridge downloads for Linux](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-linux-x86_64.tar.gz?label=Linux&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
+[![mcp-bridge downloads for macOS](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-macos-universal.tar.gz?label=macOS&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
 
 → [MCP Bridge](docs/mcp-bridge.md)
 
