@@ -7,42 +7,49 @@
 [![Qt 6.5+](https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt)](#installation)
 [![MIT License](https://img.shields.io/github/license/Palm1r/llmqore)](LICENSE)
 
-LLMQore is a C++ library for using language models in Qt apps and command-line tools.
-You can offer users a choice of cloud and local models while keeping the same
-chat interface. LLMQore handles each provider's API and delivers replies through
-Qt signals.
+LLMQore is a Qt/C++ library for cloud and local language models, MCP clients
+and servers, and ACP coding agents. You can use each part independently.
 
-## What you can build
+## What it does
 
-- **A chat panel.** Keep the conversation history, show replies as
-  they arrive and let the user stop a long answer.
-- **Image analysis.** Send a chart or screenshot to a model that accepts images and
-  ask it to explain what it sees.
-- **An assistant for your app.** Let a model search the open document or look up a
-  database record. You decide which actions need approval.
-- **Shared tools.** Use the Model Context Protocol (MCP) to bring tools from other
-  apps into yours or share your own. [MCP Bridge](#mcp-bridge) connects several servers.
-- **A coding assistant in your editor.** Connect to Claude Code or Codex through the
-  Agent Client Protocol (ACP). Your app controls access to files and the terminal.
+- **[LLM REST API](#llm-rest-api)** — Stream replies into a chat panel or get the
+  whole answer at once. Send images, track token usage, cancel a request and
+  [keep the same conversation](#conversation) when switching providers.
+- **[Tool calling](#tool-calling)** — Let a model search an open document or query
+  a database through your C++ functions. Your app can ask for approval before a tool runs.
+- **[MCP client and server](#mcp)** — Use the Model Context Protocol to call tools
+  from other applications or publish your own tools, resources and prompts.
+  [MCP Bridge](#mcp-bridge) brings several servers together behind one endpoint.
+- **[ACP host](#acp-host)** — Use the Agent Client Protocol to run Claude Code,
+  Codex or another coding agent in your editor. Show replies and tool calls,
+  handle permission requests and provide access to editor buffers or a terminal.
 
 ## Supported providers
 
-| Provider or local server | Example models | API |
-|---|---|---|
-| Anthropic | Claude Sonnet 4.6 | Messages |
-| OpenAI | GPT-4.1 nano, GPT-5.4 | Chat Completions and Responses |
-| Google AI | Gemini 3.1 Flash-Lite (preview) | Gemini API (generateContent) |
-| Mistral AI | Mistral Small, Codestral | Chat Completions and Fill-in-the-Middle |
-| Ollama (local) | Llama 3.2, Qwen 3.5 | Ollama Chat |
-| llama.cpp (local) | The model you load | OpenAI-compatible Chat Completions |
+| Provider | Client class | Streaming | Tools | Images in | Reasoning parsed | Reasoning replayed |
+|---|---|---|---|---|---|---|
+| Anthropic Claude | `ClaudeClient` | ✓ | ✓ | ✓ | ✓ | ✓ signature |
+| OpenAI (Chat Completions) | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| OpenAI (Responses API) | `OpenAIResponsesClient` | ✓ | ✓ | ✓ | ✓ | opt-in |
+| Google AI | `GoogleAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ thought signature |
+| Ollama | `OllamaClient` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Mistral | `OpenAIClient` + `mistralProfile()` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| llama.cpp | `LlamaCppClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
+| DeepSeek **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
+| Qwen (DashScope) **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
 
-Model availability depends on your account or local server. You can
-[list available models](docs/llm-clients.md#models) or
-[compare C++ clients and supported features](docs/llm-clients.md#supported-providers).
-The hosted DeepSeek and Qwen (DashScope) integrations are deprecated.
+**Reasoning parsed** means your app receives the model's thinking blocks through Qt signals.
+**Reasoning replayed** means the client sends them back on the next turn.
+For OpenAI Responses, [replay is opt-in](docs/llm-clients.md#thinking).
 
-**Want to try it without an API key?** Use the two files below to
-[ask a local model your first question](#first-request-with-ollama).
+Alongside chat, Ollama, Mistral and llama.cpp support
+[fill-in-the-middle (FIM)](docs/llm-clients.md#non-default-endpoints) with compatible models.
+The model uses the code on both sides of the cursor to suggest a completion.
+
+DeepSeek and Qwen (DashScope) may still work with `OpenAIClient`. We do not run integration
+tests against either service, so feature support is unverified (—).
+
+[List available models](docs/llm-clients.md#models) · [Try a local model without an API key](#first-request-with-ollama)
 
 ## Installation
 
@@ -53,8 +60,9 @@ with Core, Network and Concurrent.
 or [upgrade from 0.8](docs/migration-0.9.md).
 
 **Starting from scratch?** Create an empty folder and save the file below as
-`CMakeLists.txt`. CMake downloads LLMQore v0.9.0 from GitHub. The first example
-supplies the only other file you'll need, `main.cpp`.
+`CMakeLists.txt`. CMake downloads LLMQore v0.9.0 from GitHub. Choose a
+`main.cpp` below to [chat with a model](#first-request-with-ollama) or
+[start an agent session](#acp-host).
 
 <details>
 <summary>Copy into CMakeLists.txt</summary>
@@ -78,7 +86,12 @@ target_link_libraries(hello-llm PRIVATE LLMQore::LLMQore)
 
 </details>
 
-## Examples
+## LLM REST API
+
+All provider clients use the same Qt signals. Use `chunkReceived` to append
+new text, `accumulatedReceived` to replace the answer so far, or
+[`askOnce()`](docs/quick-start.md#2-stream-an-answer) to get the full reply as a
+future. Pass the request ID from `ask()` to `cancelRequest()` to stop a reply.
 
 ### First request with Ollama
 
@@ -125,6 +138,8 @@ int main(int argc, char *argv[])
 
 </details>
 
+### Build and run
+
 Open `CMakeLists.txt` in Qt Creator, select your Qt kit and click **Run**.
 You can also build and run the program from the project folder in a terminal.
 
@@ -152,10 +167,9 @@ cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_LLMQORE=/path/to/llmqore
 
 ### Switch to Claude
 
-Start with the [two files above](#installation). Set `CLAUDE_API_KEY` to your
-Anthropic API key and `CLAUDE_MODEL` to a model ID available to your account,
-such as `claude-sonnet-4-6`. Set both as environment variables in your terminal
-or Qt Creator's run settings.
+Start with the [Ollama example](#first-request-with-ollama). In your terminal
+or Qt Creator's run settings, set `CLAUDE_API_KEY` to your Anthropic API key
+and `CLAUDE_MODEL` to a model ID available to your account.
 
 Replace the line containing `OllamaClient` in `main.cpp` with the following
 lines, then rebuild and run.
@@ -169,10 +183,10 @@ LLMQore::ClaudeClient client("https://api.anthropic.com",
 The question and the code that displays the reply stay the same. The
 [Quick Start](docs/quick-start.md) includes the complete Claude example.
 
-### Summarize text
+### Conversation
 
-With either model, replace the `client.ask("What is Qt?");` line in `main.cpp`
-to give the model instructions and a piece of text to summarize.
+With either client, replace `client.ask("What is Qt?");` with a conversation.
+The client translates the same history into each provider's request format.
 
 ```cpp
 LLMQore::Conversation conversation;
@@ -181,9 +195,77 @@ conversation.addUser("The design is ready. Testing starts Monday. We ship on Fri
 client.ask(conversation);
 ```
 
-**More examples** · [Keep a conversation going](docs/quick-start.md#3-hold-a-conversation) · [Call a C++ function](docs/quick-start.md#4-let-the-model-call-your-code) · [Connect to an MCP server](docs/quick-start.md#5-borrow-someone-elses-tools)
+To [continue the conversation](docs/quick-start.md#3-hold-a-conversation), keep
+`CompletionInfo::conversation` from the `requestFinalized` signal. It includes
+the reply and any tool calls. A turn can also combine text and an image.
 
-## MCP Bridge
+```cpp
+conversation.addUser({
+    LLMQore::TextContent{"What does this chart show?"},
+    LLMQore::ImageContent::fromBytes(png, "image/png")});
+```
+
+### Tool calling
+
+Register a C++ function as a tool. For example, the
+[Quick Start](docs/quick-start.md#4-let-the-model-call-your-code) defines a
+`GetWeatherTool` that returns sample data.
+
+```cpp
+client.tools()->addTool(new GetWeatherTool(&client));
+client.ask("What's the weather in Berlin?");
+```
+
+LLMQore runs the tool, sends the result back to the model and continues the
+reply. Follow each call through `toolStarted` and `toolResultReady`. Use
+[`setExecutionGate()`](docs/llm-clients.md#gating-tool-execution) to ask for
+approval. The default limit is ten tool rounds per request.
+
+## MCP
+
+Use the **Model Context Protocol** to connect your app to an existing server
+or turn your app into a server. Both sides support stdio and Streamable HTTP.
+The client also supports legacy HTTP+SSE.
+
+### Using external tools
+
+An MCP client discovers a server's tools and makes them available to the model
+alongside your C++ tools. For example, if a documentation server is running on
+port 8080, include `<LLMQore/Tools>` and connect to it before the first request.
+
+```cpp
+client.tools()->addMcpServer({
+    .name = "docs",
+    .url = QUrl("http://127.0.0.1:8080/mcp")});
+```
+
+Discovery is asynchronous. Wait for `mcpToolsSynced` before asking a question
+that needs those tools. You can also start a server over stdio or import a
+Claude Desktop `mcpServers` configuration with `loadMcpServers()`.
+
+### Serving your own tools
+
+To build the other side of that connection, include `<LLMQore/Mcp>` and
+`<LLMQore/Tools>`. An app that already has a document search tool can share
+its registry with an HTTP server on `http://127.0.0.1:8080/mcp`.
+
+```cpp
+LLMQore::Mcp::McpHttpServerTransport transport({.port = 8080, .path = "/mcp"});
+LLMQore::Mcp::McpServer server(&transport, {});
+server.setToolRegistry(client.tools());
+server.start();
+```
+
+Keep the transport, server and registry alive while the Qt event loop runs.
+Clients receive a notification when the tool list changes. For a standalone
+server, use a separate `ToolRegistry` without a model client.
+
+MCP also supports resources and templates, prompts, completions, sampling,
+elicitation and client roots.
+
+[Connect to a server](docs/quick-start.md#5-borrow-someone-elses-tools) · [Publish tools](docs/quick-start.md#6-offer-your-tools-to-someone-else) · [Protocol coverage](docs/mcp/mcp_protocol_coverage.md)
+
+### MCP Bridge
 
 If your app can connect to only one MCP server, `mcp-bridge` lets it use tools
 from several. The bridge can also connect an app that uses HTTP to a server
@@ -205,12 +287,104 @@ The badges show downloads per platform across all releases.
 [![mcp-bridge downloads for Linux](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-linux-x86_64.tar.gz?label=Linux&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
 [![mcp-bridge downloads for macOS](https://img.shields.io/github/downloads/Palm1r/llmqore/mcp-bridge-macos-universal.tar.gz?label=macOS&displayAssetName=false)](https://github.com/Palm1r/llmqore/releases)
 
+## ACP host
+
+The **Agent Client Protocol** lets a Qt editor host a coding agent such as
+Claude Code or Codex. The agent runs as a separate process over stdio. It
+chooses the model and runs its tools. Your editor sends prompts, displays
+streaming replies and tool activity, and handles permission requests.
+
+For example, an agent can ask to read a file that has unsaved edits. Your
+file system provider can return the text from the open editor buffer.
+You can also supply a terminal provider and ask the user to approve actions
+through a permission provider.
+
+### Start an agent session
+
+Use the [CMake project above](#installation) and save [agents.json](example/agents.json)
+in the program's working directory. The sample registry uses `npx` to launch
+the Claude Code or Codex adapter. [Sign in to the agent](docs/acp/authentication.md)
+before running the example.
+
+When you [build and run](#build-and-run) this program, it opens a session in
+the current directory and prints the reply as it arrives. Change `"claude"`
+to `"codex"` to switch agents.
+
+<details>
+<summary>Copy the ACP example into main.cpp</summary>
+
+```cpp
+#include <LLMQore/Acp>
+#include <LLMQore/FutureUtils.hpp>
+#include <QCoreApplication>
+#include <QDir>
+#include <QTextStream>
+
+int main(int argc, char *argv[])
+{
+    using namespace LLMQore::Acp;
+    QCoreApplication app(argc, argv);
+    AcpAgentRegistry registry;
+    if (!registry.loadFromFile("agents.json")) {
+        QTextStream(stderr) << "Cannot load agents.json" << Qt::endl;
+        return 1;
+    }
+
+    const auto config = registry.config("claude", QDir::currentPath());
+    if (!config) {
+        QTextStream(stderr) << "Agent not found in agents.json" << Qt::endl;
+        return 1;
+    }
+
+    AcpClient agent(config->createTransport(&app));
+    QObject::connect(&agent, &AcpClient::agentMessageChunk, &app,
+                     [](const QString &, const ContentBlock &chunk) {
+        QTextStream(stdout) << chunk.text << Qt::flush;
+    });
+
+    LLMQore::compat(agent.connectAndInitialize())
+        .then(&agent, [&agent](const InitializeResult &) {
+            return agent.newSession({.cwd = QDir::currentPath()});
+        })
+        .unwrap()
+        .then(&agent, [&agent](const NewSessionResult &session) {
+            const auto question = ContentBlock::makeText("How can I test a Qt signal?");
+            return agent.prompt(session.sessionId, {question});
+        })
+        .unwrap()
+        .then(&app, [](const PromptResult &) {
+            QTextStream(stdout) << '\n';
+            QCoreApplication::quit();
+        })
+        .onFailed(&app, [](const std::exception &error) {
+            QTextStream(stderr) << error.what() << Qt::endl;
+            QCoreApplication::exit(1);
+        });
+
+    const int result = app.exec();
+    agent.shutdown();
+    return result;
+}
+```
+
+</details>
+
+To integrate the agent into an editor, register your
+[host providers](docs/acp/architecture/client-capabilities.md) before
+`connectAndInitialize()`. You can pass MCP servers to the agent in
+`NewSessionParams::mcpServers` when you open a session.
+
+Keep the session ID for follow-up prompts. Use `toolCallStarted` and
+`toolCallUpdated` to show progress and `cancel(sessionId)` to stop a turn.
+
+[Session lifecycle](docs/acp/architecture/connection-and-session.md) · [Streaming and callbacks](docs/acp/architecture/prompt-turn.md) · [Qt Quick controller](example/AcpChatController.cpp)
+
 ## Example application
 
 <img width="912" alt="example-chat" src="https://github.com/user-attachments/assets/2fb1ea83-1d2d-4016-9c87-56180dbf3301" />
 
 [`example-chat`](example/Main.qml) shows how to switch models, use MCP tools and
-work with a coding agent in one window. Build it with Qt 6, Qt Quick and
+work with an ACP agent in one window. Build it with Qt 6, Qt Quick and
 `-DLLMQORE_BUILD_EXAMPLES=ON`.
 
 ## Documentation

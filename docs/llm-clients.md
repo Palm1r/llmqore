@@ -3,27 +3,7 @@
 Reference for everything a client can do beyond [the Quick Start](quick-start.md).
 Thread rules live in [threading.md](threading.md).
 
-## Supported providers
-
-| Provider | Client class | Streaming | Tools | Images in | Reasoning parsed | Reasoning replayed |
-|---|---|---|---|---|---|---|
-| Anthropic Claude | `ClaudeClient` | ✓ | ✓ | ✓ | ✓ | ✓ signature |
-| OpenAI (Chat Completions) | `OpenAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| OpenAI (Responses API) | `OpenAIResponsesClient` | ✓ | ✓ | ✓ | ✓ | opt-in |
-| Google AI | `GoogleAIClient` | ✓ | ✓ | ✓ | ✓ | ✓ thought signature |
-| Ollama | `OllamaClient` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Mistral | `OpenAIClient` + `mistralProfile()` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| llama.cpp | `LlamaCppClient` | ✓ | ✓ | ✓ | ✓ | ✓ when received |
-| DeepSeek **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
-| Qwen (DashScope) **(deprecated)** | `OpenAIClient` | — | — | — | — | — |
-
-DeepSeek and Qwen (DashScope) may still work with `OpenAIClient`. We do not run integration
-tests against either service, so feature support is unverified (—).
-
-**Reasoning parsed** means thinking blocks reach you as signals. **Reasoning replayed**
-means the client sends those blocks back in the format the provider expects. Some models
-require them after a tool call. The Responses API needs `store: false` for replay.
-See [Thinking](#thinking) to enable it.
+See [Supported providers](../README.md#supported-providers) to compare clients and features.
 
 ## Signals
 
@@ -262,8 +242,9 @@ payload["suffix"] = "\n\nprint(fib(10))\n";
 mistral->sendMessage(payload, "/v1/fim/completions");
 ```
 
-Others that accept an override: `OllamaClient` (`/api/generate`, default `/api/chat`) and
-`LlamaCppClient` (`/infill`, default `/v1/chat/completions`).
+For fill-in-the-middle (FIM) with a compatible local model, pass `/api/generate` to
+`OllamaClient` or `/infill` to `LlamaCppClient`. Their default chat endpoints are
+`/api/chat` and `/v1/chat/completions`, respectively.
 
 ## The escape hatch
 
