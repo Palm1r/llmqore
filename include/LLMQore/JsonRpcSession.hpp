@@ -99,6 +99,9 @@ private slots:
     void onTransportClosed();
 
 private:
+    friend class ProtocolPeer;
+
+    quint64 resetConnection();
     QString allocateId();
 
     CancellableRequest sendRequestImpl(
@@ -133,7 +136,7 @@ private:
 
     enum class IncomingState { Active, Cancelled };
     QHash<QString, IncomingState> m_incoming;
-    quintptr m_connectionGeneration = 0;
+    quint64 m_connectionGeneration = 0;
     QString m_currentProgressToken;
 };
 

@@ -1,6 +1,10 @@
 # MCP exception hierarchy
 
-All MCP errors propagate as `Rpc::JsonRpcException` subclasses. Inherits `QException` — flows through `QFuture`/`.onFailed()` with full type preservation.
+RPC errors derive from `Rpc::JsonRpcException`, which inherits `QException`.
+The future returned by `connectAndInitialize()` preserves the concrete RPC error.
+For example, when a peer rejects `initialize`, callers can catch `Rpc::RemoteError`
+from `result()` and inspect its code, message and data. The `errorOccurred` signal
+reports the error text.
 
 ```mermaid
 classDiagram
@@ -38,4 +42,7 @@ classDiagram
 | `Rpc::CancelledError` | Peer sent `notifications/cancelled`, or `cancelRequest` called |
 | `Rpc::RemoteError` | Peer replied with JSON-RPC `error` object. Carries numeric `code`, remote `message`, `data` payload. Typically the one to catch separately in user code |
 
-Every subtype implements `raise()` + `clone()` correctly — `.onFailed(ctx, [](const Rpc::RemoteError &e) {...})` matches the concrete subtype without slicing.
+`LLMQore::compat(future).onFailed(...)` selects an RPC handler using
+`const Rpc::JsonRpcException &`. A handler accepting only `const Rpc::RemoteError &`
+does not match there. Use the base reference in the handler or catch the concrete
+exception when reading the future.

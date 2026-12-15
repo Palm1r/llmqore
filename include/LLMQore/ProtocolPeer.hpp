@@ -6,6 +6,7 @@
 #include <chrono>
 #include <functional>
 #include <type_traits>
+#include <utility>
 
 #include <QFuture>
 #include <QJsonObject>
@@ -34,7 +35,7 @@ public:
     ~ProtocolPeer() override;
 
     Transport *transport() const { return m_transport.data(); }
-    JsonRpcSession *session() const { return m_session; }
+    JsonRpcSession *session() const;
 
     bool isInitialized() const { return m_initialized; }
 
@@ -45,6 +46,14 @@ public:
         const QString &method,
         const QJsonObject &params,
         std::chrono::milliseconds timeout);
+
+    template<typename Result, typename Decode, typename Ready>
+    QFuture<Result> handshakeAs(
+        const QString &method,
+        const QJsonObject &params,
+        std::chrono::milliseconds timeout,
+        Decode decode,
+        Ready ready);
 
     QFuture<QJsonValue> request(
         const QString &method,
@@ -68,18 +77,61 @@ public:
     void warnOnUnknownVersion(
         const QString &negotiated, const QStringList &known, const QLoggingCategory &log);
 
+    void requireKnownVersion(const QString &negotiated, const QStringList &known);
+
 signals:
     void errorOccurred(const QString &error);
     void closed();
 
 private:
+    struct Session;
+
+    QFuture<QJsonValue> sendHandshake(
+        quint64 generation,
+        const QString &method,
+        const QJsonObject &params,
+        std::chrono::milliseconds timeout);
+    void requireCurrentHandshake(quint64 generation);
+    QJsonValue handshakeResult(quint64 generation, const QFuture<QJsonValue> &response);
+
     template<typename T>
     QFuture<QJsonValue> asJsonFuture(QFuture<T> future);
 
     QPointer<Transport> m_transport;
-    JsonRpcSession *m_session = nullptr;
+    Session *m_session = nullptr;
     bool m_initialized = false;
 };
+
+template<typename Result, typename Decode, typename Ready>
+QFuture<Result> ProtocolPeer::handshakeAs(
+    const QString &method,
+    const QJsonObject &params,
+    std::chrono::milliseconds timeout,
+    Decode decode,
+    Ready ready)
+{
+    if (!m_transport)
+        return LLMQore::failedFuture<Result>(TransportError(QStringLiteral("No transport")));
+    const QPointer<ProtocolPeer> peer(this);
+    m_initialized = false;
+    const auto generation = session()->resetConnection();
+    const auto response = sendHandshake(generation, method, params, timeout);
+
+    return LLMQore::compat(response).onFinished(
+        nullptr,
+        [peer, generation, decode = std::move(decode), ready = std::move(ready)](
+            const QFuture<QJsonValue> &finished) {
+            if (!peer)
+                throw TransportError(QStringLiteral("Peer destroyed during handshake"));
+            Result result = decode(peer->handshakeResult(generation, finished));
+            if (!peer)
+                throw TransportError(QStringLiteral("Peer destroyed during handshake"));
+            peer->requireCurrentHandshake(generation);
+            peer->m_initialized = true;
+            ready(result);
+            return result;
+        });
+}
 
 template<typename T>
 QFuture<QJsonValue> ProtocolPeer::asJsonFuture(QFuture<T> future)
@@ -98,7 +150,7 @@ template<typename Available, typename Call>
 void ProtocolPeer::bindRequest(
     const QString &method, const QString &capability, Available available, Call call)
 {
-    m_session->setRequestHandler(
+    session()->setRequestHandler(
         method,
         [this, capability, available, call](const QJsonObject &params) -> QFuture<QJsonValue> {
             if (!available()) {

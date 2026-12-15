@@ -580,11 +580,16 @@ void JsonRpcSession::onSendFailed(const QJsonObject &message, const QString &rea
     promise->finish();
 }
 
-void JsonRpcSession::onTransportClosed()
+quint64 JsonRpcSession::resetConnection()
 {
-    ++m_connectionGeneration;
     m_incoming.clear();
     m_currentProgressToken.clear();
+    return ++m_connectionGeneration;
+}
+
+void JsonRpcSession::onTransportClosed()
+{
+    resetConnection();
     abortPending(QStringLiteral("Transport closed"));
 }
 

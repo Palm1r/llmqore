@@ -135,6 +135,65 @@ TEST_F(AcpLoopbackTest, InitializeNegotiatesCapabilities)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, AnUnsupportedVersionFromTheAgentFailsInitializeAndCloses)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    agent.initResult.protocolVersion = 42;
+    serverTransport->start();
+
+    int initializedSignals = 0;
+    AcpClient client(clientTransport);
+    QSignalSpy errors(&client, &AcpClient::errorOccurred);
+    QSignalSpy disconnected(&client, &AcpClient::disconnected);
+    QObject::connect(&client, &AcpClient::initialized, &client, [&initializedSignals]() {
+        ++initializedSignals;
+    });
+
+    try {
+        waitForFuture(client.connectAndInitialize());
+        FAIL() << "Expected Rpc::ProtocolError";
+    } catch (const Rpc::ProtocolError &e) {
+        EXPECT_TRUE(QString::fromUtf8(e.what()).contains("42")) << e.what();
+    } catch (const std::exception &e) {
+        FAIL() << "Wrong exception type: " << e.what();
+    }
+
+    EXPECT_FALSE(client.isInitialized());
+    EXPECT_FALSE(clientTransport->isOpen());
+    EXPECT_EQ(errors.size(), 1);
+    EXPECT_EQ(disconnected.size(), 1);
+    EXPECT_EQ(initializedSignals, 0);
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, InitializeRequiresAnIntegerProtocolVersionInTheReply)
+{
+    const QList<QJsonValue> versions{
+        QJsonValue::Undefined, QJsonValue::Null, "42", "1", true, 1.5, -1, 65536, 4294967297.0};
+    for (const QJsonValue &version : versions) {
+        SCOPED_TRACE(version.toVariant().toString().toStdString());
+        QObject owner;
+        auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair(&owner);
+        FakeAgent agent(serverTransport);
+        QJsonObject reply = agent.initResult.toJson();
+        reply.insert("protocolVersion", version);
+        agent.session()->setRequestHandler(
+            QLatin1String(Method::Initialize),
+            [reply](const QJsonObject &) { return resolvedJson(reply); });
+        serverTransport->start();
+
+        AcpClient client(clientTransport);
+        QSignalSpy errors(&client, &AcpClient::errorOccurred);
+        EXPECT_THROW(waitForFuture(client.connectAndInitialize()), Rpc::ProtocolError);
+        EXPECT_FALSE(client.isInitialized());
+        EXPECT_FALSE(clientTransport->isOpen());
+        EXPECT_EQ(errors.size(), 1);
+    }
+}
+
 TEST_F(AcpLoopbackTest, ClientAdvertisesCapabilitiesFromProviders)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

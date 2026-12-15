@@ -68,11 +68,30 @@ flowchart LR
 
 2. **Guarded method** — all initialized-only operations go through an initialization check first.
 
-3. **Typed failure recovery** — used by handshake and remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
+3. **Typed failure recovery** — used by remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
 
 4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
 
 5. **Sequential try-each** — McpServer tries providers one at a time until one returns a result. Heap-allocated shared state with recursive chaining. Used for `resources/read`, `prompts/get`.
+
+## Completing a handshake
+
+For both MCP and ACP, a new handshake supersedes the previous attempt. The session
+abandons an unanswered `initialize` request without sending a cancellation
+notification. The previous future fails with `Rpc::TransportError` and the new
+attempt receives no error signal from the old one. If the transport closes during
+the current attempt, the client emits `errorOccurred` unless it already forwarded
+a transport error.
+
+`ProtocolPeer::handshakeAs` checks the attempt and connection before decoding the
+reply and again before enabling requests. MCP sends `notifications/initialized`
+between those checks. If a signal handler reconnects during that send, only the
+new attempt can update `serverInfo()` and emit `initialized`.
+
+The handshake watcher outlives the peer when necessary. If the client is destroyed
+before the watcher handles the reply, the future fails with `Rpc::TransportError`.
+Once `initialized` is emitted, its handler can destroy the client and the future
+still returns the local result.
 
 ## Rules for new code
 

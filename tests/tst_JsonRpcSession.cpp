@@ -3,14 +3,21 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <type_traits>
+
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPromise>
 #include <QSignalSpy>
 
+#include <LLMQore/AcpClient.hpp>
 #include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/JsonRpcSession.hpp>
+#include <LLMQore/McpClient.hpp>
+#include <LLMQore/ProtocolPeer.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 #include <LLMQore/RpcPipeTransport.hpp>
 
@@ -97,7 +104,13 @@ class RecordingTransport : public Rpc::Transport
 {
 public:
     void start() override { m_open = true; }
-    void stop() override { m_open = false; }
+    void stop() override
+    {
+        if (!m_open)
+            return;
+        m_open = false;
+        emit closed();
+    }
     bool isOpen() const override { return m_open; }
     void send(const QJsonObject &message) override { sent.append(message); }
     void abandon(const QString &requestId) override { abandoned.append(requestId); }
@@ -119,7 +132,322 @@ private:
     bool m_open = false;
 };
 
+template<typename Client>
+class ProtocolPeerTest : public JsonRpcSessionTest
+{
+protected:
+    RecordingTransport transport;
+
+    QJsonValue proposedVersion() const
+    {
+        return transport.sent.last().value("params").toObject().value("protocolVersion");
+    }
+
+    void answerInitialize(const QJsonValue &version)
+    {
+        const QJsonObject reply{
+            {"jsonrpc", "2.0"},
+            {"id", transport.sent.last().value("id")},
+            {"result", QJsonObject{{"protocolVersion", version}}},
+        };
+        emit transport.messageReceived(reply);
+    }
+
+    void rejectVersion()
+    {
+        answerInitialize(proposedVersion().isString() ? QJsonValue("2099-01-01") : QJsonValue(42));
+    }
+
+    template<typename Signal>
+    void checkDestruction(Signal signal)
+    {
+        auto client = std::make_unique<Client>(&transport);
+        QObject::connect(client.get(), signal, &transport, [&client]() { client.reset(); });
+        const auto init = client->connectAndInitialize();
+        rejectVersion();
+        EXPECT_THROW(waitForFuture(init), Rpc::ProtocolError);
+        EXPECT_FALSE(client);
+        EXPECT_FALSE(transport.isOpen());
+    }
+};
+
+using ProtocolClients = ::testing::Types<Mcp::McpClient, Acp::AcpClient>;
+TYPED_TEST_SUITE(ProtocolPeerTest, ProtocolClients);
+
+TYPED_TEST(ProtocolPeerTest, DisconnectedCanDestroyTheClientDuringVersionRejection)
+{
+    this->checkDestruction(&TypeParam::disconnected);
+}
+
+TYPED_TEST(ProtocolPeerTest, ErrorOccurredCanDestroyTheClientDuringVersionRejection)
+{
+    this->checkDestruction(&TypeParam::errorOccurred);
+}
+
+TYPED_TEST(ProtocolPeerTest, ARejectedHandshakeNeverEnablesRequests)
+{
+    TypeParam client(&this->transport);
+    const auto init = client.connectAndInitialize();
+    this->rejectVersion();
+    const QDeadlineTimer deadline(kDefaultWaitTimeout);
+    while (!init.isFinished() && !deadline.hasExpired()) {
+        QCoreApplication::sendPostedEvents();
+        if constexpr (std::is_same_v<TypeParam, Mcp::McpClient>)
+            client.callTool(QStringLiteral("echo"), {});
+        else
+            client.newSession({});
+        ASSERT_EQ(this->transport.sent.size(), 1);
+        ASSERT_FALSE(client.isInitialized());
+    }
+    ASSERT_TRUE(init.isFinished());
+    EXPECT_THROW(init.result(), Rpc::ProtocolError);
+}
+
+TYPED_TEST(ProtocolPeerTest, APreviousReplyCannotCloseOrInitializeAReconnectedClient)
+{
+    for (const bool supported : {true, false}) {
+        SCOPED_TRACE(supported);
+        TypeParam client(&this->transport);
+        int initialized = 0;
+        QObject::connect(&client, &TypeParam::initialized, &client, [&]() { ++initialized; });
+        QSignalSpy errors(&client, &TypeParam::errorOccurred);
+        const auto first = client.connectAndInitialize();
+        if (supported)
+            this->answerInitialize(this->proposedVersion());
+        else
+            this->rejectVersion();
+        this->transport.stop();
+        const auto second = client.connectAndInitialize();
+        ASSERT_THROW(waitForFuture(first), Rpc::TransportError);
+        ASSERT_TRUE(this->transport.isOpen());
+        EXPECT_FALSE(client.isInitialized());
+        EXPECT_EQ(initialized, 0);
+        EXPECT_TRUE(errors.isEmpty());
+        ASSERT_EQ(this->transport.sent.last().value("method").toString(), "initialize");
+        this->answerInitialize(this->proposedVersion());
+        EXPECT_NO_THROW(waitForFuture(second));
+        EXPECT_EQ(initialized, 1);
+        EXPECT_TRUE(client.isInitialized());
+        client.shutdown();
+    }
+}
+
+TYPED_TEST(ProtocolPeerTest, ANewHandshakeSupersedesAQueuedRejectionOnTheSameTransport)
+{
+    TypeParam client(&this->transport);
+    const auto first = client.connectAndInitialize();
+    this->rejectVersion();
+    const auto second = client.connectAndInitialize();
+    this->answerInitialize(this->proposedVersion());
+
+    EXPECT_THROW(waitForFuture(first), Rpc::TransportError);
+    EXPECT_NO_THROW(waitForFuture(second));
+    EXPECT_TRUE(this->transport.isOpen());
+    EXPECT_TRUE(client.isInitialized());
+}
+
+TYPED_TEST(ProtocolPeerTest, ANewHandshakeFinishesTheUnansweredAttempt)
+{
+    TypeParam client(&this->transport);
+    QSignalSpy errors(&client, &TypeParam::errorOccurred);
+    auto first = client.connectAndInitialize();
+    ASSERT_EQ(this->transport.sent.size(), 1);
+    const auto firstId = this->transport.sent.first().value("id").toString();
+    const auto second = client.connectAndInitialize();
+    QCoreApplication::sendPostedEvents();
+
+    ASSERT_TRUE(first.isFinished());
+    EXPECT_THROW(first.waitForFinished(), Rpc::TransportError);
+    EXPECT_FALSE(second.isFinished());
+    EXPECT_TRUE(errors.isEmpty());
+    ASSERT_EQ(this->transport.sent.size(), 2);
+    EXPECT_EQ(this->transport.abandoned, QStringList{firstId});
+    this->answerInitialize(this->proposedVersion());
+    EXPECT_NO_THROW(waitForFuture(second));
+    EXPECT_TRUE(client.isInitialized());
+}
+
+TYPED_TEST(ProtocolPeerTest, RejectingARetryCanDestroyTheClientWithAnUnansweredAttempt)
+{
+    auto client = std::make_unique<TypeParam>(&this->transport);
+    QObject::connect(client.get(), &TypeParam::disconnected, &this->transport, [&client]() {
+        client.reset();
+    });
+    auto first = client->connectAndInitialize();
+    const auto second = client->connectAndInitialize();
+    this->rejectVersion();
+
+    EXPECT_THROW(waitForFuture(second), Rpc::ProtocolError);
+    EXPECT_FALSE(client);
+    ASSERT_TRUE(first.isFinished());
+    EXPECT_THROW(first.waitForFinished(), Rpc::TransportError);
+}
+
+TYPED_TEST(ProtocolPeerTest, DestroyingTheClientOnDisconnectFinishesThePendingHandshake)
+{
+    auto client = std::make_unique<TypeParam>(&this->transport);
+    QObject::connect(client.get(), &TypeParam::disconnected, &this->transport, [&client]() {
+        client.reset();
+    });
+    auto init = client->connectAndInitialize();
+    this->transport.stop();
+    QCoreApplication::sendPostedEvents();
+
+    EXPECT_FALSE(client);
+    ASSERT_TRUE(init.isFinished());
+    EXPECT_THROW(init.waitForFinished(), Rpc::TransportError);
+}
+
+TYPED_TEST(ProtocolPeerTest, ClosingDuringHandshakeReportsTheFailureOnce)
+{
+    TypeParam client(&this->transport);
+    QSignalSpy errors(&client, &TypeParam::errorOccurred);
+    QSignalSpy disconnected(&client, &TypeParam::disconnected);
+    const auto init = client.connectAndInitialize();
+    this->transport.stop();
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TransportError);
+    EXPECT_EQ(disconnected.size(), 1);
+    EXPECT_EQ(errors.size(), 1);
+    EXPECT_FALSE(client.isInitialized());
+}
+
+TYPED_TEST(ProtocolPeerTest, ClosingAfterATransportErrorDoesNotReportItTwice)
+{
+    TypeParam client(&this->transport);
+    QSignalSpy errors(&client, &TypeParam::errorOccurred);
+    const auto init = client.connectAndInitialize();
+    const QString reason = QStringLiteral("Connection lost");
+    emit this->transport.errorOccurred(reason);
+    this->transport.stop();
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TransportError);
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors.first().first().toString(), reason);
+}
+
+TYPED_TEST(ProtocolPeerTest, DisconnectedCanRestartInitializationAfterVersionRejection)
+{
+    TypeParam client(&this->transport);
+    decltype(client.connectAndInitialize()) retry;
+    QObject::connect(&client, &TypeParam::disconnected, &client, [&]() {
+        retry = client.connectAndInitialize();
+    });
+    const auto first = client.connectAndInitialize();
+    this->rejectVersion();
+    ASSERT_THROW(waitForFuture(first), Rpc::ProtocolError);
+    ASSERT_EQ(this->transport.sent.size(), 2);
+    ASSERT_TRUE(this->transport.isOpen());
+    EXPECT_FALSE(client.isInitialized());
+    this->answerInitialize(this->proposedVersion());
+    EXPECT_NO_THROW(waitForFuture(retry));
+    EXPECT_TRUE(client.isInitialized());
+}
+
+TYPED_TEST(ProtocolPeerTest, InitializedCanDestroyTheClientAndStillReturnTheResult)
+{
+    auto client = std::make_unique<TypeParam>(&this->transport);
+    QObject::connect(client.get(), &TypeParam::initialized, &this->transport, [&client]() {
+        client.reset();
+    });
+    const auto init = client->connectAndInitialize();
+    const auto proposed = this->proposedVersion();
+    this->answerInitialize(proposed);
+    const auto reply = waitForFuture(init);
+    EXPECT_FALSE(client);
+    EXPECT_EQ(reply.toJson().value("protocolVersion"), proposed);
+}
+
 } // namespace
+
+TEST_F(JsonRpcSessionTest, ClosingDuringInitializedNotificationReportsTheFailureOnce)
+{
+    class ClosingTransport : public RecordingTransport
+    {
+    public:
+        void send(const QJsonObject &message) override
+        {
+            RecordingTransport::send(message);
+            if (message.value("method").toString() == "notifications/initialized")
+                stop();
+        }
+    } transport;
+    Mcp::McpClient client(&transport);
+    QSignalSpy errors(&client, &Mcp::McpClient::errorOccurred);
+    QSignalSpy disconnected(&client, &Mcp::McpClient::disconnected);
+    const auto init = client.connectAndInitialize();
+    ASSERT_EQ(transport.sent.size(), 1);
+    const auto request = transport.sent.first();
+    const auto version = request.value("params").toObject().value("protocolVersion");
+    emit transport.messageReceived({
+        {"jsonrpc", "2.0"},
+        {"id", request.value("id")},
+        {"result", QJsonObject{{"protocolVersion", version}}},
+    });
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TransportError);
+    EXPECT_EQ(errors.size(), 1);
+    EXPECT_EQ(disconnected.size(), 1);
+    EXPECT_FALSE(client.isInitialized());
+}
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesRemoteErrorDetails)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init = peer.handshake(QStringLiteral("initialize"), {}, kDefaultWaitTimeout);
+    ASSERT_EQ(transport.sent.size(), 1);
+    const QJsonObject data{{"field", "capabilities"}};
+    const QJsonObject error{
+        {"code", Rpc::ErrorCode::InvalidParams},
+        {"message", "Invalid capabilities"},
+        {"data", data},
+    };
+    emit transport.messageReceived(
+        {{"jsonrpc", "2.0"}, {"id", transport.sent.first().value("id")}, {"error", error}});
+
+    try {
+        waitForFuture(init);
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+        EXPECT_EQ(e.remoteMessage(), QStringLiteral("Invalid capabilities"));
+        EXPECT_EQ(e.data().toObject(), data);
+        ASSERT_EQ(errors.size(), 1);
+        EXPECT_EQ(errors.first().first().toString(), e.message());
+    }
+    EXPECT_FALSE(peer.isInitialized());
+}
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesTransportError)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init = peer.handshake(QStringLiteral("initialize"), {}, kDefaultWaitTimeout);
+    ASSERT_EQ(transport.sent.size(), 1);
+    const QString reason = QStringLiteral("Send failed");
+    emit transport.sendFailed(transport.sent.first(), reason);
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TransportError);
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors.first().first().toString(), reason);
+    EXPECT_FALSE(peer.isInitialized());
+}
+
+TEST_F(JsonRpcSessionTest, HandshakePreservesTimeoutError)
+{
+    RecordingTransport transport;
+    Rpc::ProtocolPeer peer(&transport);
+    QSignalSpy errors(&peer, &Rpc::ProtocolPeer::errorOccurred);
+    const auto init
+        = peer.handshake(QStringLiteral("initialize"), {}, std::chrono::milliseconds(1));
+
+    EXPECT_THROW(waitForFuture(init), Rpc::TimeoutError);
+    EXPECT_EQ(errors.size(), 1);
+    EXPECT_FALSE(peer.isInitialized());
+}
 
 TEST_F(JsonRpcSessionTest, ATimedOutRequestIsCancelledAndAbandoned)
 {
@@ -237,7 +565,6 @@ TEST_F(JsonRpcSessionTest, ReusingAnIdAfterReconnectDropsTheOldReply)
     const QJsonObject request{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "read"}};
     emit transport.messageReceived(request);
     transport.stop();
-    emit transport.closed();
 
     transport.start();
     session.setRequestHandler("read", [](const QJsonObject &) {

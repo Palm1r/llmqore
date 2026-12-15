@@ -90,6 +90,11 @@ set of MCP servers to use — two LLMQore stacks meeting at one config object.
   Calling `newSession` before `initialized()` is a programming error.
 - **`protocolVersion` is an integer** on the wire (ACP uses `uint16`), unlike MCP's
   date-string versions. See [`types.md`](types.md).
+- **The agent must return a supported integer version.** The client checks the
+  original `protocolVersion` field before decoding the reply. Missing values, strings,
+  fractions, values outside the `uint16` range and unsupported versions all stop the
+  transport. The client reports the rejection through `errorOccurred` and fails
+  `connectAndInitialize()` with `Rpc::ProtocolError` without emitting `initialized`.
 - **Sessions are independent.** Each `sessionId` has its own history and its own
   outstanding-prompt slot. The same agent process serves all of them.
 - **Shutdown order:** `AcpClient::shutdown()` → stop transport → transport closes the
