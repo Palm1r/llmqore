@@ -7,24 +7,43 @@
 [![Qt 6.5+](https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt)](#requirements)
 [![MIT License](https://img.shields.io/github/license/Palm1r/llmqore)](LICENSE)
 
-A C++ library for adding LLM providers, MCP tools and servers, or ACP agents to Qt applications.
-It uses Qt signals for streaming, `QFuture` for asynchronous results, and `QObject` ownership.
-The library does not require a GUI.
+LLMQore is a Qt/C++ library for calling cloud and local language models, connecting
+to MCP servers, and hosting ACP agents. It works in GUI and console applications.
 
-Use Claude, OpenAI Chat Completions or Responses, Google AI, Mistral, Ollama or llama.cpp.
-See [provider support](docs/llm-clients.md#supported-providers) for tool calling, image
-input and reasoning support.
+With Ollama running locally, add this to the constructor of a `QObject` subclass
+to stream a reply to standard output.
 
-## Start here
+```cpp
+auto *client = new LLMQore::OllamaClient("http://127.0.0.1:11434", {}, "llama3.2", this);
+connect(client, &LLMQore::BaseClient::chunkReceived, this,
+        [](const LLMQore::RequestID &, const QString &chunk) {
+    QTextStream(stdout) << chunk << Qt::flush;
+});
+client->ask("What is Qt?");
+```
 
-| I want to… | Start with |
-|---|---|
-| Call a cloud or local model from a Qt app | [Install and make the first request](#install-and-make-the-first-request) |
-| Let a model call my C++ functions | [Register a tool](docs/quick-start.md#4-let-the-model-call-your-code) |
-| Connect to an MCP server or expose my app's tools | [Use external tools](docs/quick-start.md#5-borrow-someone-elses-tools) or [serve your own](docs/quick-start.md#6-offer-your-tools-to-someone-else) |
-| Embed an agent such as Claude Code or Codex | [ACP host](docs/acp/architecture.md) and [authentication](docs/acp/authentication.md) |
-| Connect or aggregate MCP servers without writing C++ | [Download MCP Bridge](#mcp-bridge) |
-| Upgrade an application from 0.8 | [Migrate to 0.9](docs/migration-0.9.md) and rebuild the application |
+`chunkReceived` delivers each new piece of text. For the complete reply,
+[`askOnce()`](docs/llm-clients.md#one-shot-or-streaming) returns a `QFuture<CompletionInfo>`.
+
+[Install](#install-and-make-the-first-request) · [Quick Start](docs/quick-start.md) · [MCP Bridge](#mcp-bridge) · [Migrate from 0.8](docs/migration-0.9.md)
+
+## Supported providers
+
+| Provider or API | Example model ID | C++ client |
+|---|---|---|
+| Anthropic Claude | `claude-sonnet-4-6` | `ClaudeClient` |
+| OpenAI Chat Completions | `gpt-4.1-nano` | `OpenAIClient` |
+| OpenAI Responses | `gpt-5.4` | `OpenAIResponsesClient` |
+| Google AI (Gemini) | `gemini-3.1-flash-lite-preview` | `GoogleAIClient` |
+| Mistral | `mistral-small-latest` | `OpenAIClient` with [`mistralProfile()`](docs/llm-clients.md#non-default-endpoints) |
+| Ollama | `llama3.2`, `qwen3.5:9b` | `OllamaClient` |
+| llama.cpp | Model loaded by `llama-server` | `LlamaCppClient` |
+
+Model IDs are examples. Call [`listModels()`](docs/llm-clients.md#models) to see what
+your account or local server offers. Compare [tool calling, image input and reasoning
+support](docs/llm-clients.md#supported-providers) across clients.
+
+The hosted DeepSeek and Qwen (DashScope) integrations are deprecated.
 
 ## Install and make the first request
 
@@ -43,8 +62,10 @@ target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
-Start Ollama locally and run `ollama pull llama3.2` if you need the model. This
-`main.cpp` streams the answer to standard output.
+Start Ollama locally and run `ollama pull llama3.2` if you need the model.
+
+<details>
+<summary>Complete main.cpp with streaming and error handling</summary>
 
 ```cpp
 #include <LLMQore/OllamaClient.hpp>
@@ -75,8 +96,17 @@ int main(int argc, char *argv[])
 }
 ```
 
+</details>
+
 The [Quick Start](docs/quick-start.md) includes a complete CMake project for a cloud
 provider. For a system installation, see [Integration](docs/integration.md#installed).
+
+## Conversations, tools and agents
+
+- **Conversations** — pass [the same history](docs/quick-start.md#3-hold-a-conversation) to different providers. Each client translates messages and images into its own request format.
+- **Tool calling** — [register a C++ tool](docs/quick-start.md#4-let-the-model-call-your-code) and the client sends its result back to the model. Use an [execution gate](docs/llm-clients.md#gating-tool-execution) to ask for permission.
+- **MCP** — [import remote tools](docs/quick-start.md#5-borrow-someone-elses-tools) or [serve your application's tools](docs/quick-start.md#6-offer-your-tools-to-someone-else) from the same registry.
+- **ACP** — [host Claude Code or Codex](docs/acp/architecture.md) over stdio and handle file, terminal and permission requests in your application.
 
 ## Requirements
 
@@ -118,7 +148,7 @@ MCP servers and an ACP agent. Build with `-DLLMQORE_BUILD_EXAMPLES=ON`.
 
 ## Documentation
 
-- [LLM clients](docs/llm-clients.md) · [Conversation history](docs/quick-start.md#3-hold-a-conversation) · [Tool calling](docs/quick-start.md#4-let-the-model-call-your-code)
+- [LLM clients](docs/llm-clients.md) · [Quick Start](docs/quick-start.md) · [Migrating to 0.9](docs/migration-0.9.md)
 - [MCP client and server](docs/mcp/architecture.md) · [MCP protocol coverage](docs/mcp/mcp_protocol_coverage.md)
 - [ACP host](docs/acp/architecture.md) · [Authentication](docs/acp/authentication.md) · [Implementation notes](docs/acp/implementation-notes.md)
 - [Integration](docs/integration.md) · [Threading](docs/threading.md) · [Architecture](docs/architecture.md)
