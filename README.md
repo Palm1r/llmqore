@@ -14,9 +14,11 @@ stdio. You can use each part independently.
 
 **[See the Qt Quick demo](#example-application)** · [Compare providers](#supported-providers) · [Install](#installation) · [Quick Start](docs/quick-start.md)
 
-## What it does
+<p align="center">
+  <a href="#example-application"><img width="720" src="docs/images/example-chat.png" alt="Qt Quick demo showing the calculator tool working out how many frames an animation needs" /></a>
+</p>
 
-<a href="#example-application"><img align="right" width="43%" src="docs/images/example-chat.png" alt="Qt Quick demo showing the calculator tool working out how many frames an animation needs" /></a>
+## What it does
 
 - **[LLM REST API](#llm-rest-api)** — Stream replies into a chat panel, send
   images, track token usage and cancel requests.
