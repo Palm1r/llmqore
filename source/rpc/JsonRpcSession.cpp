@@ -379,6 +379,12 @@ bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
     return false;
 }
 
+bool JsonRpcSession::isIncomingRequestCancelled(const QJsonValue &requestId) const
+{
+    const auto request = m_incoming.value(requestId);
+    return request && request->cancelled;
+}
+
 void JsonRpcSession::abortPending(const QString &reason)
 {
     abortPendingImpl(reason, false);

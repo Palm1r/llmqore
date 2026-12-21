@@ -81,6 +81,7 @@ public:
     QString currentProgressToken() const noexcept { return m_currentProgressToken; }
 
     bool isRequestCancelled(const QString &requestId) const;
+    bool isIncomingRequestCancelled(const QJsonValue &requestId) const;
 
     Transport *transport() const noexcept { return m_transport; }
 
