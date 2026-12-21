@@ -118,7 +118,7 @@ A session the client is done with is ended with an HTTP `DELETE`: on `stop()`, w
 
 A request whose POST stream ends before the answer is not lost when the server gave that stream an event id: the exchange stays open and continues on a `GET` with `Last-Event-ID`, the way the 2025-11-25 spec lets a server close a stream and have the client poll. Each exchange keeps its own cursor, `retry` and backoff, separate from the listen stream's.
 
-A request the session stops waiting for -- cancelled by the caller or timed out -- is abandoned: `JsonRpcSession` calls `Rpc::Transport::abandon(requestId)`, and `McpStreamableHttpTransport` aborts that request's POST stream so it stops holding a connection. An abandoned request never produces `sendFailed`, and an answer that arrives on another stream afterwards is dropped by the session as an unknown id. The base implementation does nothing, which is right for transports whose replies do not occupy a per-request resource: stdio, pipes and the 2024-11-05 transport, where answers come over the shared `GET` stream.
+When a request times out or the caller cancels it, `JsonRpcSession` calls `Rpc::Transport::abandon(requestId)`. Calling `abortPending()` abandons every outstanding request on the open transport without sending cancellation notifications. `McpStreamableHttpTransport` closes the corresponding POST stream. `McpHttpServerTransport` removes an unsent question from its queue or releases the calls waiting for a delivered question. Once the last question for a call is gone, its response timer restarts. Abandoning a request does not emit `sendFailed`. The session ignores any late answer. Stdio, pipes and the 2024-11-05 transport use the base implementation, which does nothing.
 
 ## What ships with each seam
 

@@ -368,7 +368,16 @@ struct McpHttpServerTransport::Impl
     void enqueue(const QJsonObject &message)
     {
         queuedServerMessages.append(message);
-        enforceQueueBudget();
+        const int cap = config.maxQueuedServerMessages;
+        if (cap > 0 && queuedServerMessages.size() > cap) {
+            const QJsonObject dropped = queuedServerMessages.takeFirst();
+            const QString reason = QStringLiteral(
+                "Queued server-initiated message dropped: queue is full");
+            qCWarning(llmMcpLog).noquote() << reason;
+            if (Rpc::classify(dropped) == Rpc::MessageKind::Request)
+                emit q->sendFailed(dropped, reason);
+            return;
+        }
         qCDebug(llmMcpLog).noquote()
             << QString("Queued server-initiated message; %1 pending for next flush")
                    .arg(queuedServerMessages.size());
@@ -411,18 +420,6 @@ struct McpHttpServerTransport::Impl
         emit q->messageReceived(message);
         if (alive)
             dispatchedRequestId = outer;
-    }
-
-    void enforceQueueBudget()
-    {
-        const int cap = config.maxQueuedServerMessages;
-        if (cap <= 0)
-            return;
-        while (queuedServerMessages.size() > cap) {
-            queuedServerMessages.removeFirst();
-            qCWarning(llmMcpLog).noquote()
-                << "Queued server-initiated message dropped: queue is full";
-        }
     }
 
     void respondWithStatus(QTcpSocket *client, int status, const QByteArray &reason)
@@ -855,6 +852,12 @@ void McpHttpServerTransport::send(const QJsonObject &message)
     }
 
     m_impl->sendServerMessage(message);
+}
+
+void McpHttpServerTransport::abandon(const QString &requestId)
+{
+    if (!m_impl->removeQueuedRequest(requestId))
+        m_impl->settleServerRequest(requestId);
 }
 
 quint16 McpHttpServerTransport::serverPort() const

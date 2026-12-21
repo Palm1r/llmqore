@@ -6,6 +6,8 @@
 #include <LLMQore/Log.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
+#include <utility>
+
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QTimer>
@@ -255,7 +257,8 @@ void JsonRpcSession::cancelRequest(const QString &id, const QString &reason)
 void JsonRpcSession::abandonRequest(
     const QString &id, const QString &method, const QString &reason)
 {
-    if (!m_transport || !m_transport->isOpen())
+    const QPointer<Transport> transport = m_transport;
+    if (!transport || !transport->isOpen())
         return;
     if (method != QLatin1String("initialize")) {
         QJsonObject params{{"requestId", id}};
@@ -263,7 +266,8 @@ void JsonRpcSession::abandonRequest(
             params.insert("reason", reason);
         sendNotification(QLatin1String(Method::Cancelled), params);
     }
-    m_transport->abandon(id);
+    if (transport && transport->isOpen())
+        transport->abandon(id);
 }
 
 void JsonRpcSession::sendNotification(const QString &method, const QJsonObject &params)
@@ -345,6 +349,10 @@ bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 
 void JsonRpcSession::abortPending(const QString &reason)
 {
+    if (m_pending.isEmpty())
+        return;
+
+    const QPointer<Transport> transport = m_transport;
     QHash<QString, Pending> pending;
     pending.swap(m_pending);
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
@@ -355,9 +363,14 @@ void JsonRpcSession::abortPending(const QString &reason)
         if (!it->progressToken.isEmpty())
             clearProgressHandler(it->progressToken);
     }
+    const auto error = std::make_exception_ptr(TransportError(reason));
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
-        it->promise->setException(std::make_exception_ptr(TransportError(reason)));
-        it->promise->finish();
+        if (transport && transport->isOpen())
+            transport->abandon(it.key());
+    }
+    for (const auto &request : std::as_const(pending)) {
+        request.promise->setException(error);
+        request.promise->finish();
     }
 }
 

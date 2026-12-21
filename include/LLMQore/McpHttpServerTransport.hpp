@@ -39,6 +39,7 @@ public:
     void stop() override;
     bool isOpen() const override;
     void send(const QJsonObject &message) override;
+    void abandon(const QString &requestId) override;
 
     quint16 serverPort() const;
 
