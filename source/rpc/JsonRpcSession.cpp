@@ -116,24 +116,27 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
                 incoming->cancelled = true;
         });
 
-    setNotificationHandler(
-        QLatin1String(Method::Progress), [this](const QJsonObject &params) {
-            const QString token = idToString(params.value("progressToken"));
-            const double progress = params.value("progress").toDouble();
-            const double total = params.value("total").toDouble();
-            const QString message = params.value("message").toString();
-            emit progressReceived(token, progress, total, message);
+    setNotificationHandler(QLatin1String(Method::Progress), [this](const QJsonObject &params) {
+        const QJsonValue token = params.value("progressToken");
+        const double progress = params.value("progress").toDouble();
+        const double total = params.value("total").toDouble();
+        const QString message = params.value("message").toString();
+        const QPointer<JsonRpcSession> alive(this);
+        emit progressReceived(idToString(token), progress, total, message);
+        if (!alive || !token.isString())
+            return;
 
-            auto it = m_progressHandlers.find(token);
-            if (it != m_progressHandlers.end()) {
-                try {
-                    it.value()(progress, total, message);
-                } catch (const std::exception &e) {
-                    qCWarning(llmRpcLog).noquote()
-                        << QString("Progress handler for %1 threw: %2").arg(token, e.what());
-                }
+        const auto handlers = m_progressHandlers;
+        const auto it = handlers.constFind(token.toString());
+        if (it != handlers.cend()) {
+            try {
+                it.value()(progress, total, message);
+            } catch (const std::exception &e) {
+                qCWarning(llmRpcLog).noquote()
+                    << QString("Progress handler for %1 threw: %2").arg(token.toString(), e.what());
             }
-        });
+        }
+    });
 }
 
 JsonRpcSession::~JsonRpcSession()
@@ -508,16 +511,19 @@ void JsonRpcSession::dispatchNotification(const QJsonObject &message)
 
     qCDebug(llmRpcLog).noquote() << QString("<-- notify method=%1").arg(method);
 
-    auto it = m_notifyHandlers.find(method);
-    if (it != m_notifyHandlers.end()) {
+    const QPointer<JsonRpcSession> alive(this);
+    const auto handlers = m_notifyHandlers;
+    const auto it = handlers.constFind(method);
+    if (it != handlers.cend()) {
         try {
-            (*it)(params);
+            it.value()(params);
         } catch (const std::exception &e) {
             qCWarning(llmRpcLog).noquote()
                 << QString("Notification handler for %1 threw: %2").arg(method, e.what());
         }
     }
-    emit notificationReceived(method, params);
+    if (alive)
+        emit notificationReceived(method, params);
 }
 
 void JsonRpcSession::sendResponse(const QJsonValue &id, const QJsonValue &result)
