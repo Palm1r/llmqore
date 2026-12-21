@@ -6,6 +6,8 @@
 #include <LLMQore/Log.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include <QFutureWatcher>
@@ -36,9 +38,20 @@ QString idToString(const QJsonValue &id)
 {
     if (id.isString())
         return id.toString();
-    if (id.isDouble())
-        return QString::number(static_cast<qint64>(id.toDouble()));
-    return {};
+    if (!id.isDouble())
+        return {};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const auto number = id.toInteger();
+    if (id != QJsonValue(number))
+        return {};
+#else
+    constexpr double maxExactInteger = 9007199254740991.0;
+    const double value = id.toDouble();
+    if (std::abs(value) > maxExactInteger || std::trunc(value) != value)
+        return {};
+    const auto number = static_cast<qint64>(value);
+#endif
+    return QString::number(number);
 }
 
 namespace {

@@ -50,7 +50,7 @@ Accepted during negotiation: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-
 
 | Requirement | Status | Notes |
 |---|---|---|
-| Request with `id` (string or integer) | ✅ | `JsonRpcSession` allocates string IDs from `QAtomicInteger` and accepts replies that echo them as a string or as the equal number. Incoming requests may use either type. |
+| Request with `id` (string or integer) | ✅ | `JsonRpcSession` generates string IDs and accepts the same string or its exact integer equivalent. An exact match to a numeric server request takes priority. Incoming requests may use either type. |
 | `id` MUST NOT be `null` in requests | ✅ | Enforced by the type of our counter. |
 | `id` MUST be unique per session | ✅ | Monotonic `fetchAndAddRelaxed`. |
 | Response echoes request `id` | ✅ | `JsonRpcSession::sendResponse`. |
