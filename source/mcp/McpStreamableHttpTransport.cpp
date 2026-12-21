@@ -37,9 +37,8 @@ constexpr int kSessionDeleteTimeoutMs = 5000;
 
 bool answers(const QJsonObject &reply, const QJsonObject &request)
 {
-    const QJsonValue id = reply.value("id");
-    return !reply.contains("method") && !id.isNull() && !id.isUndefined()
-           && id == request.value("id");
+    const QString id = Rpc::idToString(reply.value("id"));
+    return !reply.contains("method") && !id.isEmpty() && id == Rpc::idToString(request.value("id"));
 }
 
 QJsonObject jsonRpcErrorIn(const QByteArray &body)

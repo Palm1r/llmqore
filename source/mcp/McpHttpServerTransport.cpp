@@ -598,8 +598,11 @@ struct McpHttpServerTransport::Impl
             return;
         }
 
-        if (Rpc::classify(msg) == Rpc::MessageKind::Response)
-            settleServerRequest(msg.value("id"));
+        if (Rpc::classify(msg) == Rpc::MessageKind::Response) {
+            const QJsonValue id = msg.value("id");
+            settleServerRequest(
+                unansweredServerRequests.contains(id) ? id : QJsonValue(Rpc::idToString(id)));
+        }
         const QPointer<McpHttpServerTransport> alive(q);
         const QPointer<QTcpSocket> socket(client);
         deliver(msg);

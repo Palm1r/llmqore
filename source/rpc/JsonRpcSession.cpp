@@ -479,9 +479,9 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
 
 void JsonRpcSession::dispatchResponse(const QJsonObject &message)
 {
-    const QString id = message.value("id").toString();
+    const QString id = idToString(message.value("id"));
     if (id.isEmpty()) {
-        qCDebug(llmRpcLog).noquote() << "Dropping response without a matching string id";
+        qCDebug(llmRpcLog).noquote() << "Dropping response without a string or number id";
         return;
     }
 
