@@ -11,6 +11,7 @@ Server-side HTTP transport. Speaks 2025-03-26 Streamable HTTP on a `QTcpServer`-
 - **CORS.** `Access-Control-Allow-Origin` is sent only on answers to a request whose `Origin` passed the check, naming that origin, with `Vary: Origin`; under `allowAnyOrigin` it is `*`. A request without `Origin` gets no CORS headers. There is no `OPTIONS` preflight support.
 - **Protocol version.** A request carrying an `MCP-Protocol-Version` that is not one of `knownProtocolVersions()` → 400, an empty value included. A request without the header is accepted, as the spec asks a server to assume 2025-03-26. The header is not compared with the version `initialize` negotiated.
 - **Request → response routing.** Tracks `requestId → QTcpSocket`. `JsonRpcSession` calls `send()` with matching response id → single `application/json` body on that socket.
+- **One response per connection.** The server closes the connection after every response and says so with `Connection: close`, so a client does not send its next POST into a connection that is going away.
 - **Server-initiated messages piggybacked.** `send()` with no matching pending id (notifications, `createSamplingMessage`, `createElicitation`) queued → flushed onto next POST response as `text/event-stream` body. No long-lived `GET /mcp` push channel (out of scope).
 
 ## Smoke test

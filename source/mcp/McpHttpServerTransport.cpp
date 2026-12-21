@@ -404,6 +404,7 @@ struct McpHttpServerTransport::Impl
             headers.append(h("Vary", "Origin"));
         }
         headers.append(h("Cache-Control", "no-store"));
+        headers.append(h("Connection", "close"));
         headers.append(extra);
         return headers;
     }

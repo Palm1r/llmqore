@@ -3013,6 +3013,35 @@ TEST_F(McpHttpServerTest, ServerNamesTheRequestOriginOnEveryResponseKind)
         << "no response may allow every origin with *";
 }
 
+TEST_F(McpHttpServerTest, ServerAnnouncesThatItClosesTheConnectionAfterEveryResponse)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    QObject::connect(
+        &server.transport,
+        &Rpc::Transport::messageReceived,
+        &server.transport,
+        [&server](const QJsonObject &message) {
+            if (message.contains("id"))
+                server.transport.send(jsonRpcResult(message.value("id").toInt(), "done"));
+        });
+
+    const HttpResponse accepted = server.notify({});
+    EXPECT_EQ(accepted.statusCode, 202);
+    EXPECT_EQ(accepted.rawHeader("Connection"), QByteArray("close"))
+        << "a client that reuses the closing connection loses its next POST";
+
+    const HttpResponse json = server.request(
+        "POST", server.transport.sessionId(), compact(jsonRpcRequest(1, "x")));
+    EXPECT_EQ(json.contentType(), QLatin1String("application/json"));
+    EXPECT_EQ(json.rawHeader("Connection"), QByteArray("close"));
+
+    server.transport.send(QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/y"}});
+    const HttpResponse events = server.notify({});
+    EXPECT_EQ(events.contentType(), QLatin1String("text/event-stream"));
+    EXPECT_EQ(events.rawHeader("Connection"), QByteArray("close"));
+}
+
 TEST_F(McpHttpServerTest, ServerAcceptsOnlyTheConfiguredOrigins)
 {
     HttpServerConfig config = loopbackServerConfig();
