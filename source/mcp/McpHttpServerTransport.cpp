@@ -40,6 +40,25 @@ struct PendingRequestEntry
     QJsonValue progressToken;
     quint64 arrival = 0;
     bool streaming = false;
+    bool chunked = false;
+
+    QByteArray encodeEvents(const QByteArray &events) const
+    {
+        if (!chunked || events.isEmpty())
+            return events;
+        return QByteArray::number(events.size(), 16) + "\r\n" + events + "\r\n";
+    }
+
+    void finishStream(const QByteArray &events = {}) const
+    {
+        QByteArray out = encodeEvents(events);
+        if (chunked)
+            out.append("0\r\n\r\n");
+        if (!out.isEmpty()) {
+            socket->write(out);
+            socket->flush();
+        }
+    }
 };
 
 struct UnansweredServerRequest
@@ -249,9 +268,8 @@ struct McpHttpServerTransport::Impl
                 {"code", Rpc::ErrorCode::InternalError},
                 {"message", QStringLiteral("Request timed out")},
             };
-            client->write(sseEventForMessage(
+            entry.finishStream(sseEventForMessage(
                 QJsonObject{{"jsonrpc", "2.0"}, {"id", requestId}, {"error", error}}));
-            client->flush();
         } else {
             writeStatus(
                 client,
@@ -391,14 +409,14 @@ struct McpHttpServerTransport::Impl
         QTcpSocket *client = entry.socket.data();
         QByteArray out;
         if (!std::exchange(entry.streaming, true)) {
-            out = responseHead(
-                200,
-                "OK",
-                standardResponseHeaders(
-                    entry.allowedOrigin, HeaderList{h("Content-Type", "text/event-stream")}));
+            HeaderList headers = standardResponseHeaders(entry.allowedOrigin);
+            headers.append(h("Content-Type", "text/event-stream"));
+            if (entry.chunked)
+                headers.append(h("Transfer-Encoding", "chunked"));
+            out = responseHead(200, "OK", headers);
         }
-        out.append(takeQueuedEvents(entry.arrival));
-        out.append(sseEventForMessage(message));
+        const QByteArray events = takeQueuedEvents(entry.arrival) + sseEventForMessage(message);
+        out.append(entry.encodeEvents(events));
         client->write(out);
         client->flush();
     }
@@ -596,6 +614,7 @@ struct McpHttpServerTransport::Impl
             PendingRequestEntry entry;
             entry.socket = QPointer<QTcpSocket>(client);
             entry.allowedOrigin = allowedOrigin;
+            entry.chunked = req.httpVersion == "HTTP/1.1";
             const auto meta = msg.value("params").toObject().value("_meta").toObject();
             entry.progressToken = meta.value("progressToken");
             entry.arrival = ++arrivals;
@@ -662,8 +681,11 @@ struct McpHttpServerTransport::Impl
         dropped.swap(pendingByRequestId);
         for (PendingRequestEntry &entry : dropped) {
             discardTimer(entry);
-            if (QTcpSocket *socket = entry.socket.data())
+            if (QTcpSocket *socket = entry.socket.data()) {
+                if (entry.streaming)
+                    entry.finishStream();
                 socket->disconnectFromHost();
+            }
         }
         endedSessions.insert(sessionId);
         sessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -858,12 +880,10 @@ void McpHttpServerTransport::send(const QJsonObject &message)
                 m_impl->writeJsonResponse(client, message, entry.allowedOrigin);
             } else {
                 const QByteArray events = m_impl->takeQueuedEvents() + sseEventForMessage(message);
-                if (entry.streaming) {
-                    client->write(events);
-                    client->flush();
-                } else {
+                if (entry.streaming)
+                    entry.finishStream(events);
+                else
                     m_impl->writeSseResponse(client, events, entry.allowedOrigin);
-                }
             }
             client->disconnectFromHost();
             return;
