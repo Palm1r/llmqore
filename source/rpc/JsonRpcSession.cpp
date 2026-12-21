@@ -147,8 +147,9 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
         const double progress = params.value("progress").toDouble();
         const double total = params.value("total").toDouble();
         const QString message = params.value("message").toString();
+        const auto generation = session->m_connectionGeneration;
         emit session->progressReceived(idToString(token), progress, total, message);
-        if (!session || !token.isString())
+        if (!session || session->m_connectionGeneration != generation || !token.isString())
             return;
 
         const auto handlers = session->m_progressHandlers;
@@ -572,6 +573,7 @@ void JsonRpcSession::dispatchNotification(const QJsonObject &message)
     qCDebug(llmRpcLog).noquote() << QString("<-- notify method=%1").arg(method);
 
     const QPointer<JsonRpcSession> alive(this);
+    const auto generation = m_connectionGeneration;
     const auto handlers = m_notifyHandlers;
     const auto it = handlers.constFind(method);
     if (it != handlers.cend()) {
@@ -582,7 +584,7 @@ void JsonRpcSession::dispatchNotification(const QJsonObject &message)
                 << QString("Notification handler for %1 threw: %2").arg(method, e.what());
         }
     }
-    if (alive)
+    if (alive && m_connectionGeneration == generation)
         emit notificationReceived(method, params);
 }
 

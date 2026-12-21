@@ -34,6 +34,7 @@ signals:
 protected:
     enum class ResponseRouting : quint8 { BySession, ByTransport };
     Transport(ResponseRouting, QObject *parent);
+    void deliverToSession(const QJsonObject &message, const QJsonValue &requestId);
     void deliverMessage(const QJsonObject &message, const QJsonValue &requestId);
     Q_SIGNAL void sessionRequestAbandoned(const QString &requestId);
     Q_SIGNAL void incomingRequestExpired(const QJsonValue &requestId);

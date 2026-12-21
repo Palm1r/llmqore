@@ -21,11 +21,16 @@ Transport::Transport(ResponseRouting routing, QObject *parent)
     connect(this, &Transport::sessionEnded, this, &Transport::sessionEnding);
 }
 
+void Transport::deliverToSession(const QJsonObject &message, const QJsonValue &requestId)
+{
+    if (!requestId.isDouble())
+        emit sessionMessageReceived(message);
+}
+
 void Transport::deliverMessage(const QJsonObject &message, const QJsonValue &requestId)
 {
     const QPointer<Transport> alive(this);
-    if (!requestId.isDouble())
-        emit sessionMessageReceived(message);
+    deliverToSession(message, requestId);
     if (alive)
         emit messageReceived(message);
 }
