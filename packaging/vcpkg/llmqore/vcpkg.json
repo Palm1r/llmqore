@@ -1,0 +1,38 @@
+{
+  "name": "llmqore",
+  "version": "0.9.0",
+  "description": "Qt/C++ library for LLM providers, MCP and ACP",
+  "homepage": "https://github.com/Palm1r/llmqore",
+  "license": "MIT",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ],
+  "default-features": [
+    "qt"
+  ],
+  "features": {
+    "qt": {
+      "description": "Install Qt 6 through vcpkg",
+      "dependencies": [
+        {
+          "name": "qtbase",
+          "default-features": false,
+          "features": [
+            "concurrent",
+            "network",
+            "openssl",
+            "pcre2",
+            "thread"
+          ]
+        }
+      ]
+    }
+  }
+}

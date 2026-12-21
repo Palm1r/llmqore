@@ -1,5 +1,77 @@
 # Integration
 
+## Package managers
+
+LLMQore 0.9.0 includes a Conan 2 recipe and a vcpkg overlay port. Both build the
+library from your LLMQore checkout. These instructions work without a listing in
+ConanCenter or the public vcpkg registry.
+
+Both packages expose the same CMake target to your application.
+
+```cmake
+find_package(LLMQore CONFIG REQUIRED)
+target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
+```
+
+To reuse an installed Qt 5.15 or Qt 6.5+, set `CMAKE_PREFIX_PATH` in the environment
+for both the package build and the application build. Point it at the kit that
+contains `lib/cmake` and matches your compiler and architecture. Use a fresh build
+directory when switching kits.
+
+### Conan 2
+
+Run `conan profile detect` once if you don't have a profile. From your application
+directory, export the recipe and sources to the local Conan cache, then install
+the package with your existing Qt 6.
+
+```sh
+export CMAKE_PREFIX_PATH=/path/to/Qt/6.x.x/gcc_64
+conan export /path/to/llmqore
+conan install --requires=llmqore/0.9.0 -o 'llmqore/*:system_qt=6' \
+    -s compiler.cppstd=20 --build=missing -g CMakeDeps -g CMakeToolchain -of build/conan
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/build/conan/conan_toolchain.cmake"
+cmake --build build --config Release
+```
+
+Use `system_qt=5` for Qt 5.15. Omit `system_qt` to get Qt 6 from Conan.
+Add `-o 'llmqore/*:shared=True'` for a shared library. In a Conan project, put
+`llmqore/0.9.0` in your requirements and the same options in your profile.
+Conan caches the Qt major version for external builds. When changing kits within
+one major version, rebuild with `--build='llmqore/*'` instead of `--build=missing`.
+
+### vcpkg
+
+Point vcpkg at the overlay inside the checkout. In classic mode, select
+`llmqore[core]` to use the installed Qt without pulling in `qtbase`.
+
+```sh
+export CMAKE_PREFIX_PATH=/path/to/Qt/6.x.x/gcc_64
+vcpkg install 'llmqore[core]' --overlay-ports=/path/to/llmqore/packaging/vcpkg --no-binarycaching
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+```
+
+On Windows, include `CMAKE_PREFIX_PATH` in `VCPKG_KEEP_ENV_VARS` so vcpkg passes
+it to the port build. The triplet selects static or shared linkage.
+
+In manifest mode, add the following dependency to the application's `vcpkg.json`
+and pass `-DVCPKG_OVERLAY_PORTS=/path/to/llmqore/packaging/vcpkg` to CMake.
+
+```json
+{
+  "dependencies": [
+    { "name": "llmqore", "default-features": false }
+  ]
+}
+```
+
+For vcpkg-managed Qt 6 use `llmqore` without `[core]` or omit
+`"default-features": false`. The overlay builds sources outside the port directory.
+When changing the checkout or Qt kit, use a fresh install tree or remove and
+reinstall the port with binary caching disabled (`VCPKG_BINARY_SOURCES=clear`).
+
 ## FetchContent
 
 Add this after creating your application target. For a complete project, see the
