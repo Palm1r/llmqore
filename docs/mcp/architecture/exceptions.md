@@ -39,7 +39,7 @@ classDiagram
 | `Rpc::TransportError` | Transport not open, network down, subprocess died, SSE stream broke |
 | `Rpc::ProtocolError` | Invalid JSON-RPC envelope, unknown method, invalid state |
 | `Rpc::TimeoutError` | Request exceeded `sendRequest` timeout |
-| `Rpc::CancelledError` | Peer sent `notifications/cancelled`, or `cancelRequest` called |
+| `Rpc::CancelledError` | The caller cancelled an outgoing request with `cancelRequest`. An incoming `notifications/cancelled` applies only to work the peer requested, even when an outgoing request has the same ID. |
 | `Rpc::RemoteError` | Peer replied with JSON-RPC `error` object. Carries numeric `code`, remote `message`, `data` payload. Typically the one to catch separately in user code |
 
 `LLMQore::compat(future).onFailed(...)` selects an RPC handler using

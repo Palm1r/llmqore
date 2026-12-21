@@ -9,6 +9,7 @@
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QTimer>
+#include <QUuid>
 
 namespace LLMQore::Rpc {
 
@@ -109,26 +110,9 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
             const QString id = idToString(params.value("requestId"));
             if (id.isEmpty())
                 return;
-            const QString reason = params.value("reason").toString();
-
             auto incoming = m_incoming.find(id);
             if (incoming != m_incoming.end())
-                incoming.value() = IncomingState::Cancelled;
-
-            auto it = m_pending.find(id);
-            if (it != m_pending.end()) {
-                auto p = it->promise;
-                if (it->timer) {
-                    it->timer->stop();
-                    it->timer->deleteLater();
-                }
-                if (!it->progressToken.isEmpty())
-                    clearProgressHandler(it->progressToken);
-                m_pending.erase(it);
-                p->setException(std::make_exception_ptr(CancelledError(
-                    reason.isEmpty() ? QStringLiteral("Cancelled by peer") : reason)));
-                p->finish();
-            }
+                incoming->cancelled = true;
         });
 
     setNotificationHandler(
@@ -332,8 +316,15 @@ void JsonRpcSession::sendProgress(
 {
     if (progressToken.isEmpty())
         return;
+    QJsonValue wireToken = progressToken;
+    for (auto it = m_incoming.cbegin(); it != m_incoming.cend(); ++it) {
+        if (it->progressHandle == progressToken) {
+            wireToken = it->progressToken;
+            break;
+        }
+    }
     QJsonObject params{
-        {"progressToken", progressToken},
+        {"progressToken", wireToken},
         {"progress", progress},
     };
     if (total > 0.0)
@@ -345,7 +336,7 @@ void JsonRpcSession::sendProgress(
 
 bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 {
-    return m_incoming.value(requestId) == IncomingState::Cancelled;
+    return m_incoming.value(requestId).cancelled;
 }
 
 void JsonRpcSession::abortPending(const QString &reason)
@@ -409,9 +400,12 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     const QJsonObject params = message.value("params").toObject();
 
     const QJsonObject meta = params.value("_meta").toObject();
-    m_currentProgressToken = idToString(meta.value("progressToken"));
+    const QJsonValue progressToken = meta.value("progressToken");
+    m_currentProgressToken = progressToken.toString();
+    if (progressToken.isDouble() || (progressToken.isString() && m_currentProgressToken.isEmpty()))
+        m_currentProgressToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (!idStr.isEmpty())
-        m_incoming.insert(idStr, IncomingState::Active);
+        m_incoming.insert(idStr, IncomingRequest{progressToken, m_currentProgressToken});
 
     qCDebug(llmRpcLog).noquote() << QString("<-- request method=%1").arg(method);
     emit incomingRequest(method);
@@ -453,7 +447,7 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
             if (!guard || generation != guard->m_connectionGeneration)
                 return;
 
-            if (guard->m_incoming.take(idStr) == IncomingState::Cancelled)
+            if (guard->m_incoming.take(idStr).cancelled)
                 return;
 
             try {

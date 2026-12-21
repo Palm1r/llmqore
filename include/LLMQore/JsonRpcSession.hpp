@@ -134,8 +134,13 @@ private:
     QHash<QString, NotifyHandler> m_notifyHandlers;
     QHash<QString, ProgressHandler> m_progressHandlers;
 
-    enum class IncomingState { Active, Cancelled };
-    QHash<QString, IncomingState> m_incoming;
+    struct IncomingRequest
+    {
+        QJsonValue progressToken;
+        QString progressHandle;
+        bool cancelled = false;
+    };
+    QHash<QString, IncomingRequest> m_incoming;
     quint64 m_connectionGeneration = 0;
     QString m_currentProgressToken;
 };
