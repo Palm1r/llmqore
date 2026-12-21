@@ -23,6 +23,8 @@ Server-side HTTP transport. Speaks 2025-03-26 Streamable HTTP on a `QTcpServer`-
 
 ## Client replies
 
+The client processes events from the GET stream in arrival order. If a callback receives another chunk, the new events wait until delivery of the current event finishes. If an RPC callback stops the transport or replaces the session, the client skips the old message's public `messageReceived` signal and discards the old session's remaining events.
+
 `McpStreamableHttpTransport` sends JSON-RPC responses with `QNetworkRequest::HighPriority`. The built-in `HttpClient` uses a separate connection pool for these requests so replies can reach the server even when every ordinary HTTP/1.1 connection is waiting for a tool result. An injected HTTP implementation needs to keep capacity for replies while streams are open.
 
 ## Smoke test

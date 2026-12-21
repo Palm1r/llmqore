@@ -83,6 +83,7 @@ struct McpStreamableHttpTransport::Impl
     QPointer<LLMQore::HttpTransport> http;
 
     bool open = false;
+    quint64 sessionGeneration = 0;
     QString sessionId;
     QString protocolVersion;
     QList<std::shared_ptr<Exchange>> exchanges;
@@ -96,6 +97,7 @@ struct McpStreamableHttpTransport::Impl
     bool listenHeard = false;
     bool listenOutageReported = false;
     QList<SSEEvent> listenBacklog;
+    bool deliveringListenEvents = false;
     int listenBackoffMs = kInitialBackoffMs;
     std::optional<int> serverRetryMs;
     QElapsedTimer listenUptime;
@@ -351,7 +353,11 @@ struct McpStreamableHttpTransport::Impl
                 }
             }
         }
-        q->deliverMessage(message, matchedId);
+        const QPointer<McpStreamableHttpTransport> alive(q);
+        const auto generation = sessionGeneration;
+        q->deliverToSession(message, matchedId);
+        if (alive && sessionGeneration == generation)
+            emit q->messageReceived(message);
     }
 
     void receive(Exchange &exchange, const QJsonObject &reply)
@@ -500,6 +506,11 @@ struct McpStreamableHttpTransport::Impl
             listenHeard = true;
         lastEventId = listenEvents.lastEventId();
         listenBacklog += events;
+        if (deliveringListenEvents)
+            return;
+        deliveringListenEvents = true;
+        const QPointer<McpStreamableHttpTransport> alive(q);
+        const auto generation = sessionGeneration;
         while (!listenBacklog.isEmpty()) {
             const SSEEvent event = listenBacklog.takeFirst();
             if (event.type != QLatin1String("message"))
@@ -509,7 +520,10 @@ struct McpStreamableHttpTransport::Impl
                 continue;
             restartListenBackoff();
             deliver(message);
+            if (!alive || sessionGeneration != generation)
+                return;
         }
+        deliveringListenEvents = false;
     }
 
     void onListenEnded()
@@ -572,6 +586,8 @@ struct McpStreamableHttpTransport::Impl
 
     void stopListening()
     {
+        ++sessionGeneration;
+        deliveringListenEvents = false;
         listenRetryTimer->stop();
         abandonListenStream();
         listenEvents.clear();
