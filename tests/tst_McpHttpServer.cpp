@@ -3267,10 +3267,27 @@ public:
         m_stream = server.http.openStream(post, QByteArrayView("POST"), compact(request));
         QObject::connect(
             m_stream, &HttpStream::chunkReceived, m_stream, [this](const QByteArray &chunk) {
+                if (m_invalidEvent)
+                    return;
                 m_body.append(chunk);
                 const QList<SSEEvent> events = m_events.append(chunk);
-                for (const SSEEvent &event : events)
-                    m_messages.append(QJsonDocument::fromJson(event.data).object());
+                for (const SSEEvent &event : events) {
+                    QJsonParseError error = {};
+                    const QJsonDocument payload = QJsonDocument::fromJson(event.data, &error);
+                    if (error.error != QJsonParseError::NoError) {
+                        m_invalidEvent = true;
+                        ADD_FAILURE() << "SSE event " << m_messages.size() + 1 << " at byte "
+                                      << error.offset << ": " << error.errorString().toStdString();
+                        return;
+                    }
+                    if (!payload.isObject()) {
+                        m_invalidEvent = true;
+                        ADD_FAILURE() << "SSE event " << m_messages.size() + 1
+                                      << " expected a JSON object, got an array";
+                        return;
+                    }
+                    m_messages.append(payload.object());
+                }
             });
         QObject::connect(m_stream, &HttpStream::finished, m_stream, [this]() { m_closed = true; });
     }
@@ -3280,11 +3297,12 @@ public:
 
     bool receives(int count) const
     {
-        return eventually([this, count]() { return m_messages.size() >= count; });
+        return eventually([this, count]() { return m_invalidEvent || m_messages.size() >= count; })
+               && !m_invalidEvent;
     }
     bool closes() const
     {
-        return eventually([this]() { return m_closed; });
+        return eventually([this]() { return m_invalidEvent || m_closed; }) && !m_invalidEvent;
     }
     void drop() { m_stream->abort(); }
 
@@ -3299,6 +3317,7 @@ private:
     SSEParser m_events;
     QByteArray m_body;
     QList<QJsonObject> m_messages;
+    bool m_invalidEvent = false;
     bool m_closed = false;
 };
 
