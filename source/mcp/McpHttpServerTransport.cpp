@@ -416,9 +416,21 @@ struct McpHttpServerTransport::Impl
     void deliver(const QJsonObject &message, const QString &requestId = {})
     {
         const QPointer<McpHttpServerTransport> alive(q);
+        const QString session = sessionId;
+        QJsonValue matchedId;
+        if (Rpc::classify(message) == Rpc::MessageKind::Response) {
+            const QJsonValue id = message.value("id");
+            matchedId = id;
+            if (id.isDouble() && !unansweredServerRequests.contains(id)) {
+                const QString compatible = Rpc::idToString(id);
+                if (!compatible.isEmpty() && unansweredServerRequests.contains(compatible))
+                    matchedId = compatible;
+            }
+            settleServerRequest(matchedId);
+        }
         const QString outer = std::exchange(dispatchedRequestId, requestId);
-        emit q->messageReceived(message);
-        if (alive)
+        q->deliverMessage(message, matchedId);
+        if (alive && sessionId == session)
             dispatchedRequestId = outer;
     }
 
@@ -598,16 +610,17 @@ struct McpHttpServerTransport::Impl
             return;
         }
 
-        if (Rpc::classify(msg) == Rpc::MessageKind::Response) {
-            const QJsonValue id = msg.value("id");
-            settleServerRequest(
-                unansweredServerRequests.contains(id) ? id : QJsonValue(Rpc::idToString(id)));
-        }
+        const QString session = sessionId;
         const QPointer<McpHttpServerTransport> alive(q);
         const QPointer<QTcpSocket> socket(client);
         deliver(msg);
-        if (alive && socket && socket->state() == QAbstractSocket::ConnectedState)
-            writeAckOrQueuedMessages(client, allowedOrigin);
+        if (!alive || !socket || socket->state() != QAbstractSocket::ConnectedState)
+            return;
+        if (session != sessionId) {
+            respondWithStatus(client, 404, "Not Found");
+            return;
+        }
+        writeAckOrQueuedMessages(client, allowedOrigin);
     }
 
     bool isOriginAllowed(const HttpRequest &req) const
@@ -642,6 +655,7 @@ struct McpHttpServerTransport::Impl
         }
         unansweredServerRequests.clear();
         queuedServerMessages.clear();
+        dispatchedRequestId.clear();
 
         QHash<QString, PendingRequestEntry> dropped;
         dropped.swap(pendingByRequestId);
@@ -744,7 +758,7 @@ struct McpHttpServerTransport::Impl
 };
 
 McpHttpServerTransport::McpHttpServerTransport(HttpServerConfig config, QObject *parent)
-    : Rpc::Transport(parent)
+    : Rpc::Transport(ResponseRouting::ByTransport, parent)
     , m_impl(std::make_unique<Impl>())
 {
     m_impl->q = this;

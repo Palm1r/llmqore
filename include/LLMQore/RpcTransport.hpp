@@ -30,6 +30,16 @@ signals:
     void sendFailed(const QJsonObject &message, const QString &reason);
     void closed();
     void sessionEnded();
+
+protected:
+    enum class ResponseRouting : quint8 { BySession, ByTransport };
+    Transport(ResponseRouting, QObject *parent);
+    void deliverMessage(const QJsonObject &message, const QJsonValue &requestId);
+
+private:
+    friend class JsonRpcSession;
+    Q_SIGNAL void sessionMessageReceived(const QJsonObject &message);
+    Q_SIGNAL void sessionEnding();
 };
 
 } // namespace LLMQore::Rpc

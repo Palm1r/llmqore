@@ -339,9 +339,26 @@ struct McpStreamableHttpTransport::Impl
         emit q->errorOccurred(QStringLiteral("Invalid JSON response body"));
     }
 
+    void deliver(const QJsonObject &message, QJsonValue matchedId = {})
+    {
+        const QJsonValue id = message.value("id");
+        if (matchedId.isNull() && id.isDouble()
+            && Rpc::classify(message) == Rpc::MessageKind::Response) {
+            for (const auto &exchange : std::as_const(exchanges)) {
+                if (isJsonRpcRequest(exchange->message) && exchange->message.value("id") == id) {
+                    matchedId = id;
+                    break;
+                }
+            }
+        }
+        q->deliverMessage(message, matchedId);
+    }
+
     void receive(Exchange &exchange, const QJsonObject &reply)
     {
+        QJsonValue matchedId;
         if (answers(reply, exchange.message)) {
+            matchedId = exchange.message.value("id");
             exchange.answered = true;
             if (exchange.message.value("method").toString() == QLatin1String("initialize")) {
                 const QString version
@@ -352,7 +369,7 @@ struct McpStreamableHttpTransport::Impl
                 }
             }
         }
-        emit q->messageReceived(reply);
+        deliver(reply, matchedId);
     }
 
     void failRequest(const QJsonObject &message, const QString &reason, const QByteArray &body)
@@ -364,7 +381,7 @@ struct McpStreamableHttpTransport::Impl
         }
         error.insert("jsonrpc", "2.0");
         error.insert("id", message.value("id"));
-        emit q->messageReceived(error);
+        deliver(error, message.value("id"));
     }
 
     void failUnsent(const QJsonObject &message, const QString &reason)
@@ -491,7 +508,7 @@ struct McpStreamableHttpTransport::Impl
             if (message.isEmpty())
                 continue;
             restartListenBackoff();
-            emit q->messageReceived(message);
+            deliver(message);
         }
     }
 
@@ -591,14 +608,21 @@ struct McpStreamableHttpTransport::Impl
 
     void abandonExchange(const QString &requestId)
     {
+        std::shared_ptr<Exchange> abandoned;
         for (const std::shared_ptr<Exchange> &exchange : std::as_const(exchanges)) {
-            if (isJsonRpcRequest(exchange->message)
-                && exchange->message.value("id").toVariant().toString() == requestId) {
-                const std::shared_ptr<Exchange> abandoned = exchange;
-                exchanges.removeOne(abandoned);
-                drop(*abandoned);
-                return;
+            if (!isJsonRpcRequest(exchange->message))
+                continue;
+            const QJsonValue id = exchange->message.value("id");
+            if (id == requestId) {
+                abandoned = exchange;
+                break;
             }
+            if (id.isDouble() && !requestId.isEmpty() && Rpc::idToString(id) == requestId)
+                abandoned = exchange;
+        }
+        if (abandoned) {
+            exchanges.removeOne(abandoned);
+            drop(*abandoned);
         }
     }
 
@@ -630,7 +654,7 @@ struct McpStreamableHttpTransport::Impl
 
 McpStreamableHttpTransport::McpStreamableHttpTransport(
     HttpTransportConfig config, LLMQore::HttpTransport *transport, QObject *parent)
-    : Rpc::Transport(parent)
+    : Rpc::Transport(ResponseRouting::ByTransport, parent)
     , m_impl(std::make_unique<Impl>())
 {
     m_impl->q = this;
