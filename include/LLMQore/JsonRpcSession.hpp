@@ -142,7 +142,7 @@ private:
         QString progressHandle;
         bool cancelled = false;
     };
-    QHash<QString, IncomingRequest> m_incoming;
+    QHash<QJsonValue, std::shared_ptr<IncomingRequest>> m_incoming;
     quint64 m_connectionGeneration = 0;
     QString m_currentProgressToken;
 };

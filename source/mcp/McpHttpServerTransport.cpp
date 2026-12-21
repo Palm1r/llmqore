@@ -37,7 +37,6 @@ struct PendingRequestEntry
     QPointer<QTcpSocket> socket;
     QTimer *timeoutTimer = nullptr;
     QByteArray allowedOrigin;
-    QJsonValue id;
     QJsonValue progressToken;
     quint64 arrival = 0;
     bool streaming = false;
@@ -95,9 +94,9 @@ struct McpHttpServerTransport::Impl
 
     QHash<QTcpSocket *, HttpRequestParser> connections;
 
-    QHash<QString, PendingRequestEntry> pendingByRequestId;
+    QHash<QJsonValue, PendingRequestEntry> pendingByRequestId;
     quint64 arrivals = 0;
-    QString dispatchedRequestId;
+    QJsonValue dispatchedRequestId;
     QHash<QJsonValue, UnansweredServerRequest> unansweredServerRequests;
 
     QList<QJsonObject> queuedServerMessages;
@@ -138,6 +137,7 @@ struct McpHttpServerTransport::Impl
             if (it.value().socket.isNull() || it.value().socket.data() == client) {
                 discardTimer(it.value());
                 unanswerable += takeServerRequestsOf(it.value().arrival);
+                emit q->incomingRequestExpired(it.key());
                 it = pendingByRequestId.erase(it);
             } else {
                 ++it;
@@ -200,12 +200,12 @@ struct McpHttpServerTransport::Impl
         return true;
     }
 
-    QString settleServerRequest(const QJsonValue &serverRequestId)
+    QJsonValue settleServerRequest(const QJsonValue &serverRequestId)
     {
         const auto settled = unansweredServerRequests.take(serverRequestId);
         if (!settled.carrier)
             return {};
-        QString carrier;
+        QJsonValue carrier;
         for (auto it = pendingByRequestId.cbegin(); it != pendingByRequestId.cend(); ++it) {
             const auto &entry = it.value();
             if (entry.arrival == settled.carrier)
@@ -227,7 +227,7 @@ struct McpHttpServerTransport::Impl
             });
     }
 
-    void onResponseTimeout(const QString &requestId)
+    void onResponseTimeout(const QJsonValue &requestId)
     {
         const auto it = pendingByRequestId.find(requestId);
         if (it == pendingByRequestId.end())
@@ -236,8 +236,10 @@ struct McpHttpServerTransport::Impl
         PendingRequestEntry entry = it.value();
         pendingByRequestId.erase(it);
         discardTimer(entry);
+        emit q->incomingRequestExpired(requestId);
         qCWarning(llmMcpLog).noquote()
-            << QString("Pending JSON-RPC request id=%1 timed out, closing socket").arg(requestId);
+            << QString("Pending JSON-RPC request id=%1 timed out, closing socket")
+                   .arg(Rpc::idToString(requestId));
 
         QTcpSocket *client = entry.socket.data();
         if (!client || client->state() != QAbstractSocket::ConnectedState)
@@ -248,7 +250,7 @@ struct McpHttpServerTransport::Impl
                 {"message", QStringLiteral("Request timed out")},
             };
             client->write(sseEventForMessage(
-                QJsonObject{{"jsonrpc", "2.0"}, {"id", entry.id}, {"error", error}}));
+                QJsonObject{{"jsonrpc", "2.0"}, {"id", requestId}, {"error", error}}));
             client->flush();
         } else {
             writeStatus(
@@ -265,7 +267,7 @@ struct McpHttpServerTransport::Impl
         return entry.socket && entry.socket->state() == QAbstractSocket::ConnectedState;
     }
 
-    QString openRequestWithProgressToken(const QJsonValue &token) const
+    QJsonValue openRequestWithProgressToken(const QJsonValue &token) const
     {
         if (!token.isString() && !token.isDouble())
             return {};
@@ -276,7 +278,7 @@ struct McpHttpServerTransport::Impl
         return {};
     }
 
-    QString oldestOpenRequest() const
+    QJsonValue oldestOpenRequest() const
     {
         auto oldest = pendingByRequestId.cend();
         for (auto it = pendingByRequestId.cbegin(); it != pendingByRequestId.cend(); ++it) {
@@ -285,10 +287,10 @@ struct McpHttpServerTransport::Impl
                     || it.value().arrival < oldest.value().arrival))
                 oldest = it;
         }
-        return oldest == pendingByRequestId.cend() ? QString() : oldest.key();
+        return oldest == pendingByRequestId.cend() ? QJsonValue() : oldest.key();
     }
 
-    QString openRequestOr(const QString &preferred, const QString &fallback) const
+    QJsonValue openRequestOr(const QJsonValue &preferred, const QJsonValue &fallback) const
     {
         const auto it = pendingByRequestId.constFind(preferred);
         return it != pendingByRequestId.cend() && isOpen(it.value()) ? preferred : fallback;
@@ -317,15 +319,15 @@ struct McpHttpServerTransport::Impl
             qCWarning(llmMcpLog) << "Dropping duplicate server request with id" << id;
             return;
         }
-        const QString origin = openRequestOr(dispatchedRequestId, {});
-        const QString carrier = origin.isEmpty() ? oldestOpenRequest() : origin;
-        if (carrier.isEmpty()) {
+        const QJsonValue origin = openRequestOr(dispatchedRequestId, {});
+        const QJsonValue carrier = origin.isNull() ? oldestOpenRequest() : origin;
+        if (carrier.isNull()) {
             enqueue(message);
             return;
         }
         const auto stream = pendingByRequestId.constFind(carrier);
         UnansweredServerRequest request{message, stream->arrival, {}};
-        if (!origin.isEmpty()) {
+        if (!origin.isNull()) {
             request.addOwner(stream.value());
         } else {
             for (const auto &entry : std::as_const(pendingByRequestId)) {
@@ -342,10 +344,10 @@ struct McpHttpServerTransport::Impl
         const QString method = message.value("method").toString();
         const QJsonObject params = message.value("params").toObject();
 
-        QString carrier;
+        QJsonValue carrier;
         if (method == QLatin1String(Rpc::Method::Progress)) {
             carrier = openRequestWithProgressToken(params.value("progressToken"));
-            if (carrier.isEmpty()) {
+            if (carrier.isNull()) {
                 qCDebug(llmMcpLog).noquote() << "Dropping progress of a request that is not open";
                 return;
             }
@@ -353,13 +355,13 @@ struct McpHttpServerTransport::Impl
             const QJsonValue requestId = params.value("requestId");
             if (removeQueuedRequest(requestId))
                 return;
-            const QString previousCarrier = settleServerRequest(requestId);
+            const QJsonValue previousCarrier = settleServerRequest(requestId);
             carrier = openRequestOr(previousCarrier, oldestOpenRequest());
         } else {
             carrier = openRequestOr(dispatchedRequestId, oldestOpenRequest());
         }
 
-        if (carrier.isEmpty())
+        if (carrier.isNull())
             enqueue(message);
         else
             streamOnResponseTo(carrier, message);
@@ -383,7 +385,7 @@ struct McpHttpServerTransport::Impl
                    .arg(queuedServerMessages.size());
     }
 
-    void streamOnResponseTo(const QString &requestId, const QJsonObject &message)
+    void streamOnResponseTo(const QJsonValue &requestId, const QJsonObject &message)
     {
         PendingRequestEntry &entry = pendingByRequestId[requestId];
         QTcpSocket *client = entry.socket.data();
@@ -413,7 +415,7 @@ struct McpHttpServerTransport::Impl
         return events;
     }
 
-    void deliver(const QJsonObject &message, const QString &requestId = {})
+    void deliver(const QJsonObject &message, const QJsonValue &requestId = {})
     {
         const QPointer<McpHttpServerTransport> alive(q);
         const QString session = sessionId;
@@ -428,7 +430,7 @@ struct McpHttpServerTransport::Impl
             }
             settleServerRequest(matchedId);
         }
-        const QString outer = std::exchange(dispatchedRequestId, requestId);
+        const QJsonValue outer = std::exchange(dispatchedRequestId, requestId);
         q->deliverMessage(message, matchedId);
         if (alive && sessionId == session)
             dispatchedRequestId = outer;
@@ -577,36 +579,35 @@ struct McpHttpServerTransport::Impl
             return;
         }
         if (Rpc::classify(msg) == Rpc::MessageKind::Request) {
-            const QString idStr = Rpc::idToString(msg.value("id"));
-            if (idStr.isEmpty()) {
+            const QJsonValue id = msg.value("id");
+            if (!id.isString() && Rpc::idToString(id).isEmpty()) {
                 qCWarning(llmMcpLog).noquote()
                     << "Rejecting JSON-RPC request with non-string/non-number id";
                 respondWithStatus(client, 400, "Bad Request");
                 return;
             }
-            if (pendingByRequestId.contains(idStr)) {
+            if (pendingByRequestId.contains(id)) {
                 qCWarning(llmMcpLog).noquote()
                     << QString("Rejecting JSON-RPC request with duplicate pending id=%1")
-                           .arg(idStr);
+                           .arg(Rpc::idToString(id));
                 respondWithStatus(client, 400, "Bad Request");
                 return;
             }
             PendingRequestEntry entry;
             entry.socket = QPointer<QTcpSocket>(client);
             entry.allowedOrigin = allowedOrigin;
-            entry.id = msg.value("id");
             const auto meta = msg.value("params").toObject().value("_meta").toObject();
             entry.progressToken = meta.value("progressToken");
             entry.arrival = ++arrivals;
             entry.timeoutTimer = new QTimer(q);
             entry.timeoutTimer->setSingleShot(true);
             entry.timeoutTimer->setInterval(config.pendingResponseTimeoutMs);
-            QObject::connect(entry.timeoutTimer, &QTimer::timeout, q, [this, idStr]() {
-                onResponseTimeout(idStr);
+            QObject::connect(entry.timeoutTimer, &QTimer::timeout, q, [this, id]() {
+                onResponseTimeout(id);
             });
             entry.timeoutTimer->start();
-            pendingByRequestId.insert(idStr, entry);
-            deliver(msg, idStr);
+            pendingByRequestId.insert(id, entry);
+            deliver(msg, id);
             return;
         }
 
@@ -655,9 +656,9 @@ struct McpHttpServerTransport::Impl
         }
         unansweredServerRequests.clear();
         queuedServerMessages.clear();
-        dispatchedRequestId.clear();
+        dispatchedRequestId = QJsonValue();
 
-        QHash<QString, PendingRequestEntry> dropped;
+        QHash<QJsonValue, PendingRequestEntry> dropped;
         dropped.swap(pendingByRequestId);
         for (PendingRequestEntry &entry : dropped) {
             discardTimer(entry);
@@ -840,8 +841,8 @@ void McpHttpServerTransport::send(const QJsonObject &message)
 
     if (message.contains("id") && !message.value("id").isNull()
         && (message.contains("result") || message.contains("error"))) {
-        const QString idStr = Rpc::idToString(message.value("id"));
-        auto it = m_impl->pendingByRequestId.find(idStr);
+        const QJsonValue id = message.value("id");
+        auto it = m_impl->pendingByRequestId.find(id);
         if (it != m_impl->pendingByRequestId.end()) {
             PendingRequestEntry entry = it.value();
             m_impl->pendingByRequestId.erase(it);
@@ -849,7 +850,7 @@ void McpHttpServerTransport::send(const QJsonObject &message)
             QTcpSocket *client = entry.socket.data();
             if (!client || client->state() != QAbstractSocket::ConnectedState) {
                 qCWarning(llmMcpLog).noquote()
-                    << QString("Dropping response for id=%1: socket gone").arg(idStr);
+                    << QString("Dropping response for id=%1: socket gone").arg(Rpc::idToString(id));
                 return;
             }
 
@@ -869,7 +870,7 @@ void McpHttpServerTransport::send(const QJsonObject &message)
         }
         qCWarning(llmMcpLog).noquote()
             << QString("send() response for id=%1 has no pending socket — dropping")
-                   .arg(idStr);
+                   .arg(Rpc::idToString(id));
         return;
     }
 

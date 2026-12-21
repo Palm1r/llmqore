@@ -12,6 +12,7 @@
 
 #include <QFutureWatcher>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QUuid>
 
@@ -128,17 +129,15 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
             resetConnection();
             abortPendingImpl(QStringLiteral("The client ended the session"), true);
         });
+        connect(m_transport, &Transport::incomingRequestExpired, this, [this](const QJsonValue &id) {
+            m_incoming.remove(id);
+        });
     }
 
-    setNotificationHandler(
-        QLatin1String(Method::Cancelled), [this](const QJsonObject &params) {
-            const QString id = idToString(params.value("requestId"));
-            if (id.isEmpty())
-                return;
-            auto incoming = m_incoming.find(id);
-            if (incoming != m_incoming.end())
-                incoming->cancelled = true;
-        });
+    setNotificationHandler(QLatin1String(Method::Cancelled), [this](const QJsonObject &params) {
+        if (const auto incoming = m_incoming.value(params.value("requestId")))
+            incoming->cancelled = true;
+    });
 
     const QPointer<JsonRpcSession> session(this);
     setNotificationHandler(QLatin1String(Method::Progress), [session](const QJsonObject &params) {
@@ -350,13 +349,13 @@ void JsonRpcSession::sendProgress(
         return;
     QJsonValue wireToken = progressToken;
     if (progressToken.startsWith(progressHandlePrefix())) {
-        const auto it = std::find_if(
-            m_incoming.cbegin(), m_incoming.cend(), [&](const IncomingRequest &request) {
-                return request.progressHandle == progressToken;
-            });
-        if (it == m_incoming.cend() || it->cancelled)
+        const auto it
+            = std::find_if(m_incoming.cbegin(), m_incoming.cend(), [&](const auto &request) {
+                  return request->progressHandle == progressToken;
+              });
+        if (it == m_incoming.cend() || it.value()->cancelled)
             return;
-        wireToken = it->progressToken;
+        wireToken = it.value()->progressToken;
     }
     QJsonObject params{
         {"progressToken", wireToken},
@@ -371,7 +370,13 @@ void JsonRpcSession::sendProgress(
 
 bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 {
-    return m_incoming.value(requestId).cancelled;
+    if (const auto request = m_incoming.value(requestId))
+        return request->cancelled;
+    for (auto it = m_incoming.cbegin(); it != m_incoming.cend(); ++it) {
+        if (it.key().isDouble() && idToString(it.key()) == requestId)
+            return it.value()->cancelled;
+    }
+    return false;
 }
 
 void JsonRpcSession::abortPending(const QString &reason)
@@ -447,29 +452,34 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     QPointer<JsonRpcSession> guard(this);
     const auto generation = m_connectionGeneration;
     const QJsonValue idValue = message.value("id");
-    const QString idStr = idToString(idValue);
 
     const QString method = message.value("method").toString();
     const QJsonObject params = message.value("params").toObject();
 
     const QJsonObject meta = params.value("_meta").toObject();
-    const QJsonValue progressToken = meta.value("progressToken");
-    m_currentProgressToken.clear();
-    if (progressToken.isDouble() || progressToken.isString())
-        m_currentProgressToken = progressHandlePrefix()
-                                 + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    if (!idStr.isEmpty())
-        m_incoming.insert(idStr, IncomingRequest{progressToken, m_currentProgressToken});
+    const auto request = std::make_shared<IncomingRequest>();
+    request->progressToken = meta.value("progressToken");
+    if (request->progressToken.isDouble() || request->progressToken.isString())
+        request->progressHandle = progressHandlePrefix()
+                                  + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_incoming.insert(idValue, request);
+    const QString outerToken = std::exchange(m_currentProgressToken, request->progressHandle);
+    const auto restoreToken = qScopeGuard([guard, generation, outerToken]() {
+        if (guard && guard->m_connectionGeneration == generation)
+            guard->m_currentProgressToken = outerToken;
+    });
+    const auto isCurrent = [guard, idValue, request]() {
+        return guard && guard->m_incoming.value(idValue) == request;
+    };
 
     qCDebug(llmRpcLog).noquote() << QString("<-- request method=%1").arg(method);
     emit incomingRequest(method);
-    if (!guard || generation != m_connectionGeneration)
+    if (!isCurrent())
         return;
 
     auto it = m_requestHandlers.find(method);
     if (it == m_requestHandlers.end()) {
-        m_currentProgressToken.clear();
-        m_incoming.remove(idStr);
+        m_incoming.remove(idValue);
         sendError(idValue, Rpc::ErrorCode::MethodNotFound, QString("Method not found: %1").arg(method));
         return;
     }
@@ -478,30 +488,25 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     try {
         future = (*it)(params);
     } catch (...) {
-        if (!guard || generation != m_connectionGeneration)
+        if (!isCurrent())
             return;
-        m_currentProgressToken.clear();
-        m_incoming.remove(idStr);
+        m_incoming.remove(idValue);
         const ErrorAnswer answer = errorAnswerFor(std::current_exception());
         sendError(idValue, answer.code, answer.message, answer.data);
         return;
     }
 
-    if (!guard || generation != m_connectionGeneration)
+    if (!isCurrent())
         return;
-    m_currentProgressToken.clear();
 
     auto *watcher = new QFutureWatcher<QJsonValue>(this);
     connect(
-        watcher,
-        &QFutureWatcher<QJsonValue>::finished,
-        this,
-        [guard, watcher, idValue, idStr, generation]() {
+        watcher, &QFutureWatcher<QJsonValue>::finished, this, [guard, watcher, idValue, isCurrent]() {
             watcher->deleteLater();
-            if (!guard || generation != guard->m_connectionGeneration)
+            if (!isCurrent())
                 return;
 
-            if (guard->m_incoming.take(idStr).cancelled)
+            if (guard->m_incoming.take(idValue)->cancelled)
                 return;
 
             try {
