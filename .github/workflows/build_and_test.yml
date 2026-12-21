@@ -17,10 +17,6 @@ on:
       - 'docs/**'
   workflow_dispatch:
     inputs:
-      extended:
-        description: "Also build Qt 6.8.3 and 6.10.2 compatibility configurations"
-        type: boolean
-        default: false
       package:
         description: "Build and upload mcp-bridge artifacts"
         type: boolean
@@ -32,14 +28,12 @@ env:
 
 jobs:
   build:
-    name: ${{ matrix.name }}${{ matrix.os == 'ubuntu-22.04' && matrix.qt_version == '6.8.3' && ' Debug' || '' }} (Qt ${{ matrix.qt_version }})
+    name: ${{ matrix.name }} (Qt ${{ matrix.qt_version }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # PRs and main build only the latest Qt 6. Extended manual runs also
-        # check older versions; packaging keeps its existing Qt 6.10.2 runtime.
-        qt_version: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.extended && '["6.8.3", "6.10.2", "6.12.1"]' || (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.package)) && '["6.10.2", "6.12.1"]' || '["6.12.1"]') }}
+        qt_version: ['6.12.1']
         os: [windows-2022, ubuntu-22.04, macos-latest]
         include:
           - os: windows-2022
@@ -98,7 +92,7 @@ jobs:
         string(REPLACE "." "" qt_version_dotless "${qt_version}")
 
         set(qt_repo_path "qt6_${qt_version_dotless}/qt6_${qt_version_dotless}")
-        if ("${{ runner.os }}" STREQUAL "Windows" AND qt_version VERSION_GREATER_EQUAL "6.12.0")
+        if ("${{ runner.os }}" STREQUAL "Windows")
           string(APPEND qt_repo_path "_msvc2022_64")
         endif()
         set(qt_base_url "https://download.qt.io/online/qtsdkrepository/${{ matrix.url_os }}/desktop/${qt_repo_path}")
@@ -123,25 +117,10 @@ jobs:
         # Platform archive names from the Qt online repository's Updates.xml.
         if ("${{ runner.os }}" STREQUAL "Windows")
           set(qt_pkg_suffix "-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64")
-          if (qt_version VERSION_EQUAL "6.8.3")
-            set(qt_pkg_suffix "-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64")
-          endif()
         elseif ("${{ runner.os }}" STREQUAL "Linux")
-          if (qt_version VERSION_EQUAL "6.8.3")
-            set(qt_pkg_suffix "-Linux-RHEL_8_10-GCC-Linux-RHEL_8_10-X86_64")
-          elseif (qt_version VERSION_EQUAL "6.10.2")
-            set(qt_pkg_suffix "-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64")
-          else()
-            set(qt_pkg_suffix "-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64")
-          endif()
+          set(qt_pkg_suffix "-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64")
         else()
-          if (qt_version VERSION_EQUAL "6.8.3")
-            set(qt_pkg_suffix "-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64")
-          elseif (qt_version VERSION_EQUAL "6.10.2")
-            set(qt_pkg_suffix "-MacOS-MacOS_15-Clang-MacOS-MacOS_15-X86_64-ARM64")
-          else()
-            set(qt_pkg_suffix "-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64")
-          endif()
+          set(qt_pkg_suffix "-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64")
         endif()
         file(APPEND "$ENV{GITHUB_OUTPUT}" "qt_dir=${qt_dir}\n")
 
@@ -246,7 +225,7 @@ jobs:
             -S .
             -B build
             -G Ninja
-            -DCMAKE_BUILD_TYPE=${{ matrix.os == 'ubuntu-22.04' && matrix.qt_version == '6.8.3' && 'Debug' || 'Release' }}
+            -DCMAKE_BUILD_TYPE=Release
             "-DCMAKE_PREFIX_PATH=${{ steps.qt.outputs.qt_dir }}"
             "-DCMAKE_EXE_LINKER_FLAGS=${linker_flags}"
             -DLLMQORE_BUILD_TESTS=ON
@@ -286,21 +265,18 @@ jobs:
         cmake --build build-vcpkg
         ctest --test-dir build-vcpkg --output-on-failure
 
-    # Package mcp-bridge + bundled Qt runtime on tag pushes and on manual
-    # workflow_dispatch runs, one per platform — Qt 6.10.2 matrix entries
-    # only, to avoid duplicate release artifacts.
     - name: Package mcp-bridge
+      id: package
       if: >
-        matrix.qt_version == '6.10.2' &&
-        (startsWith(github.ref, 'refs/tags/v') ||
-         (github.event_name == 'workflow_dispatch' && inputs.package))
+        startsWith(github.ref, 'refs/tags/v') ||
+        (github.event_name == 'workflow_dispatch' && inputs.package)
       shell: bash
       run: |
         set -e
         case "${{ runner.os }}" in
-          Linux)   platform="linux-x86_64";   ext="tar.gz" ;;
-          macOS)   platform="macos-universal"; ext="tar.gz" ;;
-          Windows) platform="windows-x86_64"; ext="zip" ;;
+          Linux)   platform="linux-x86_64";    ext="tar.gz"; exe="mcp-bridge" ;;
+          macOS)   platform="macos-universal"; ext="tar.gz"; exe="mcp-bridge.app/Contents/MacOS/mcp-bridge" ;;
+          Windows) platform="windows-x86_64";  ext="zip";    exe="mcp-bridge.exe" ;;
         esac
 
         dist="$GITHUB_WORKSPACE/dist/mcp-bridge-${platform}"
@@ -321,6 +297,7 @@ jobs:
           done
         fi
 
+        "$dist/$exe" --help > /dev/null
         cd "$GITHUB_WORKSPACE/dist"
         if [ "$ext" = "zip" ]; then
           7z a "mcp-bridge-${platform}.zip" "mcp-bridge-${platform}"
@@ -329,10 +306,7 @@ jobs:
         fi
 
     - name: Upload mcp-bridge artifact
-      if: >
-        matrix.qt_version == '6.10.2' &&
-        (startsWith(github.ref, 'refs/tags/v') ||
-         (github.event_name == 'workflow_dispatch' && inputs.package))
+      if: steps.package.outcome == 'success'
       uses: actions/upload-artifact@v4
       with:
         name: mcp-bridge-${{ runner.os }}
@@ -378,14 +352,6 @@ jobs:
 
     - name: Run unit tests
       run: xvfb-run ./build/tests/LLMQoreUnitTests
-
-    - name: Test Conan package with installed Qt 5
-      run: |
-        python3 -m pip install 'conan>=2,<3'
-        conan profile detect
-        export CMAKE_PREFIX_PATH="$QT_ROOT_DIR"
-        conan create . --no-remote -s compiler.cppstd=20 \
-          -o 'llmqore/*:system_qt=5' -o 'llmqore/*:shared=True'
 
   release:
     name: Create Release
