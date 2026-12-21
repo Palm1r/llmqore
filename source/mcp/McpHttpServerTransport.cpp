@@ -532,7 +532,10 @@ struct McpHttpServerTransport::Impl
             }
             const QList<QJsonObject> unanswerable = endSession();
             respondWithStatus(client, 200, "OK");
-            failServerRequests(unanswerable, QStringLiteral("The client ended the session"));
+            const QPointer<McpHttpServerTransport> alive(q);
+            emit q->sessionEnded();
+            if (alive)
+                failServerRequests(unanswerable, QStringLiteral("The client ended the session"));
             return;
         }
 

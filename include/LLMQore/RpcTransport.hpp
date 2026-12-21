@@ -29,6 +29,7 @@ signals:
     void errorOccurred(const QString &reason);
     void sendFailed(const QJsonObject &message, const QString &reason);
     void closed();
+    void sessionEnded();
 };
 
 } // namespace LLMQore::Rpc

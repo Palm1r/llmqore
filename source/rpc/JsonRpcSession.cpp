@@ -103,6 +103,7 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
             &JsonRpcSession::onMessageReceived);
         connect(m_transport, &Transport::sendFailed, this, &JsonRpcSession::onSendFailed);
         connect(m_transport, &Transport::closed, this, &JsonRpcSession::onTransportClosed);
+        connect(m_transport, &Transport::sessionEnded, this, [this]() { resetConnection(); });
     }
 
     setNotificationHandler(
