@@ -10,6 +10,7 @@ Both packages expose the same CMake target to your application.
 
 ```cmake
 find_package(LLMQore CONFIG REQUIRED)
+target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
