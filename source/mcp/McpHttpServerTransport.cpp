@@ -14,6 +14,7 @@
 #include <optional>
 #include <utility>
 
+#include <QAbstractEventDispatcher>
 #include <QAbstractSocket>
 #include <QHash>
 #include <QHostAddress>
@@ -143,9 +144,15 @@ struct McpHttpServerTransport::Impl
             parser.setMaxHeaderBytes(config.maxHeaderBytes);
             parser.setMaxBodyBytes(config.maxBodyBytes);
             connections.insert(client, std::move(parser));
-            QObject::connect(client, &QTcpSocket::readyRead, q, [this, client]() {
-                onReadyRead(client);
-            });
+            QObject::connect(
+                client,
+                &QTcpSocket::readyRead,
+                q,
+                [this, socket = QPointer<QTcpSocket>(client)]() {
+                    if (socket)
+                        onReadyRead(socket);
+                },
+                Qt::QueuedConnection);
             QObject::connect(client, &QTcpSocket::disconnected, q, [this, client]() {
                 onDisconnected(client);
             });
@@ -472,9 +479,18 @@ struct McpHttpServerTransport::Impl
         }
         current.loopLevel = QThread::currentThread()->loopLevel();
         const auto outer = std::exchange(dispatch, std::move(current));
+        QMetaObject::Connection wakeup;
+        if (dispatch.arrival) {
+            wakeup = QObject::connect(
+                QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::awake, q, [this]() {
+                    if (dispatch.loopLevel == QThread::currentThread()->loopLevel())
+                        dispatch = {};
+                });
+        }
         q->deliverToSession(message, matchedId);
         if (alive && sessionGeneration == generation)
             emit q->messageReceived(message);
+        QObject::disconnect(wakeup);
         if (alive && sessionGeneration == generation)
             dispatch = outer;
     }

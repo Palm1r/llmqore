@@ -20,6 +20,7 @@
 #include <QPromise>
 #include <QTimer>
 
+#include <memory>
 #include <optional>
 
 #include "core/ThreadAffinity.hpp"
@@ -168,10 +169,6 @@ McpServer::McpServer(Rpc::Transport *transport, McpServerConfig config, QObject 
     , m_peer(new Rpc::ProtocolPeer(transport, this))
     , m_config(std::move(config))
 {
-    connect(session(), &Rpc::JsonRpcSession::sessionEnding, this, [this]() {
-        m_initialized = false;
-        m_clientCapabilities = {};
-    });
     installHandlers();
 }
 
@@ -179,9 +176,17 @@ McpServer::~McpServer() = default;
 
 void McpServer::installHandlers()
 {
+    const auto initialization = std::make_shared<quint64>(0);
+    connect(session(), &Rpc::JsonRpcSession::sessionEnding, this, [this, initialization]() {
+        ++*initialization;
+        m_initialized = false;
+        m_clientCapabilities = {};
+    });
+
     m_peer->session()->setRequestHandler(
         QLatin1String(Method::Initialize),
-        [this](const QJsonObject &params) -> QFuture<QJsonValue> {
+        [this, initialization](const QJsonObject &params) -> QFuture<QJsonValue> {
+            const auto generation = ++*initialization;
             const QString clientVersion = params.value("protocolVersion").toString();
             Implementation clientInfo
                 = Implementation::fromJson(params.value("clientInfo").toObject());
@@ -228,7 +233,7 @@ void McpServer::installHandlers()
                 m_logLevel = defaultLevel;
                 emit logLevelChanged(defaultLevel);
             }
-            if (guard && m_initialized)
+            if (guard && m_initialized && *initialization == generation)
                 emit clientInitialized(clientInfo);
 
             return LLMQore::readyFuture<QJsonValue>(result.toJson());
