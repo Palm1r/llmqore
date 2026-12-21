@@ -98,7 +98,7 @@ struct McpHttpServerTransport::Impl
     QHash<QString, PendingRequestEntry> pendingByRequestId;
     quint64 arrivals = 0;
     QString dispatchedRequestId;
-    QHash<QString, UnansweredServerRequest> unansweredServerRequests;
+    QHash<QJsonValue, UnansweredServerRequest> unansweredServerRequests;
 
     QList<QJsonObject> queuedServerMessages;
 
@@ -181,19 +181,37 @@ struct McpHttpServerTransport::Impl
         }
     }
 
-    QString settleServerRequest(const QString &serverRequestId)
+    qsizetype queuedRequestIndex(const QJsonValue &id) const
+    {
+        for (qsizetype i = 0; i < queuedServerMessages.size(); ++i) {
+            const auto &item = queuedServerMessages.at(i);
+            if (item.value("id") == id && Rpc::classify(item) == Rpc::MessageKind::Request)
+                return i;
+        }
+        return -1;
+    }
+
+    bool removeQueuedRequest(const QJsonValue &id)
+    {
+        const auto index = queuedRequestIndex(id);
+        if (index < 0)
+            return false;
+        queuedServerMessages.removeAt(index);
+        return true;
+    }
+
+    QString settleServerRequest(const QJsonValue &serverRequestId)
     {
         const auto settled = unansweredServerRequests.take(serverRequestId);
-        if (settled.possibleOwners.isEmpty())
+        if (!settled.carrier)
             return {};
         QString carrier;
         for (auto it = pendingByRequestId.cbegin(); it != pendingByRequestId.cend(); ++it) {
             const auto &entry = it.value();
-            if (!settled.possibleOwners.contains(entry.arrival))
-                continue;
             if (entry.arrival == settled.carrier)
                 carrier = it.key();
-            if (!isWaitingForTheClient(entry.arrival))
+            if (settled.possibleOwners.contains(entry.arrival)
+                && !isWaitingForTheClient(entry.arrival))
                 entry.timeoutTimer->start();
         }
         return carrier;
@@ -294,6 +312,11 @@ struct McpHttpServerTransport::Impl
 
     void sendServerRequest(const QJsonObject &message)
     {
+        const QJsonValue id = message.value("id");
+        if (unansweredServerRequests.contains(id) || queuedRequestIndex(id) >= 0) {
+            qCWarning(llmMcpLog) << "Dropping duplicate server request with id" << id;
+            return;
+        }
         const QString origin = openRequestOr(dispatchedRequestId, {});
         const QString carrier = origin.isEmpty() ? oldestOpenRequest() : origin;
         if (carrier.isEmpty()) {
@@ -310,7 +333,7 @@ struct McpHttpServerTransport::Impl
                     request.addOwner(entry);
             }
         }
-        unansweredServerRequests.insert(Rpc::idToString(message.value("id")), std::move(request));
+        unansweredServerRequests.insert(id, std::move(request));
         streamOnResponseTo(carrier, message);
     }
 
@@ -328,15 +351,9 @@ struct McpHttpServerTransport::Impl
             }
         } else if (method == QLatin1String(Rpc::Method::Cancelled)) {
             const QJsonValue requestId = params.value("requestId");
-            for (qsizetype i = 0; i < queuedServerMessages.size(); ++i) {
-                const auto &item = queuedServerMessages.at(i);
-                if (Rpc::classify(item) == Rpc::MessageKind::Request
-                    && item.value("id") == requestId) {
-                    queuedServerMessages.removeAt(i);
-                    return;
-                }
-            }
-            const QString previousCarrier = settleServerRequest(Rpc::idToString(requestId));
+            if (removeQueuedRequest(requestId))
+                return;
+            const QString previousCarrier = settleServerRequest(requestId);
             carrier = openRequestOr(previousCarrier, oldestOpenRequest());
         } else {
             carrier = openRequestOr(dispatchedRequestId, oldestOpenRequest());
@@ -369,20 +386,19 @@ struct McpHttpServerTransport::Impl
                 standardResponseHeaders(
                     entry.allowedOrigin, HeaderList{h("Content-Type", "text/event-stream")}));
         }
-        out.append(takeQueuedEvents());
+        out.append(takeQueuedEvents(entry.arrival));
         out.append(sseEventForMessage(message));
         client->write(out);
         client->flush();
     }
 
-    QByteArray takeQueuedEvents()
+    QByteArray takeQueuedEvents(quint64 carrier = 0)
     {
         QByteArray events;
         for (const QJsonObject &message : std::as_const(queuedServerMessages)) {
             events.append(sseEventForMessage(message));
             if (Rpc::classify(message) == Rpc::MessageKind::Request)
-                unansweredServerRequests
-                    .insert(Rpc::idToString(message.value("id")), {message, 0, {}});
+                unansweredServerRequests.insert(message.value("id"), {message, carrier, {}});
         }
         queuedServerMessages.clear();
         return events;
@@ -586,7 +602,7 @@ struct McpHttpServerTransport::Impl
         }
 
         if (Rpc::classify(msg) == Rpc::MessageKind::Response)
-            settleServerRequest(Rpc::idToString(msg.value("id")));
+            settleServerRequest(msg.value("id"));
         const QPointer<McpHttpServerTransport> alive(q);
         const QPointer<QTcpSocket> socket(client);
         deliver(msg);

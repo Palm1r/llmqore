@@ -466,10 +466,9 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
 
 void JsonRpcSession::dispatchResponse(const QJsonObject &message)
 {
-    const QString id = idToString(message.value("id"));
+    const QString id = message.value("id").toString();
     if (id.isEmpty()) {
-        qCDebug(llmRpcLog).noquote()
-            << "Dropping response with null/missing id (non-spec-compliant server)";
+        qCDebug(llmRpcLog).noquote() << "Dropping response without a matching string id";
         return;
     }
 
@@ -564,7 +563,7 @@ void JsonRpcSession::onSendFailed(const QJsonObject &message, const QString &rea
     if (!message.contains("method"))
         return;
 
-    auto it = m_pending.find(idToString(message.value("id")));
+    auto it = m_pending.find(message.value("id").toString());
     if (it == m_pending.end())
         return;
 

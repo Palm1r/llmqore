@@ -39,7 +39,7 @@ bool answers(const QJsonObject &reply, const QJsonObject &request)
 {
     const QJsonValue id = reply.value("id");
     return !reply.contains("method") && !id.isNull() && !id.isUndefined()
-           && id.toVariant().toString() == request.value("id").toVariant().toString();
+           && id == request.value("id");
 }
 
 QJsonObject jsonRpcErrorIn(const QByteArray &body)
