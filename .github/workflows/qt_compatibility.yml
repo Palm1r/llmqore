@@ -1,0 +1,68 @@
+name: Qt compatibility
+run-name: Qt ${{ inputs.qt_version }} on Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      qt_version:
+        description: "Qt version to build and test"
+        type: choice
+        required: true
+        options:
+          - '5.15.2'
+          - '6.5.3'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Ubuntu 22.04 GCC (Qt ${{ inputs.qt_version }})
+    runs-on: ubuntu-22.04
+    steps:
+    - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+
+    - name: Download Ninja and CMake
+      uses: lukka/get-cmake@2ecc21724e5215b0e567bc399a2602d2ecb48541
+      with:
+        cmakeVersion: '3.29.6'
+        ninjaVersion: '1.12.1'
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730
+      with:
+        version: ${{ inputs.qt_version }}
+        cache: 'true'
+
+    - name: Install xvfb
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends xvfb
+
+    - name: Configure
+      env:
+        QT_VERSION: ${{ inputs.qt_version }}
+      run: >
+        cmake -S . -B build -G Ninja
+        -DCMAKE_BUILD_TYPE=Release
+        "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
+        "-DQT_VERSION_MAJOR=${QT_VERSION%%.*}"
+        -DLLMQORE_BUILD_TESTS=ON
+        -DLLMQORE_BUILD_EXAMPLES=OFF
+        -DLLMQORE_BUILD_MCP_BRIDGE=ON
+
+    - name: Build
+      run: cmake --build build
+
+    - name: Run unit tests
+      run: xvfb-run ./build/tests/LLMQoreUnitTests
+
+    - name: Test Conan package with installed Qt
+      env:
+        QT_VERSION: ${{ inputs.qt_version }}
+      run: |
+        python3 -m pip install 'conan>=2,<3'
+        conan profile detect
+        export CMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+        conan create . --no-remote -s compiler.cppstd=20 \
+          -o "llmqore/*:system_qt=${QT_VERSION%%.*}" -o 'llmqore/*:shared=True'

@@ -28,6 +28,7 @@ target_link_libraries(mcp-bridge
 
 if(APPLE)
     set_target_properties(mcp-bridge PROPERTIES
+        INSTALL_RPATH "@executable_path/../Frameworks"
         MACOSX_BUNDLE ON
         MACOSX_BUNDLE_BUNDLE_NAME "mcp-bridge"
         MACOSX_BUNDLE_GUI_IDENTIFIER "ai.llmqore.mcp-bridge"

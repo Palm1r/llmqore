@@ -209,7 +209,7 @@ public:
 
         auto promise = std::make_shared<QPromise<QList<PromptInfo>>>();
         promise->start();
-        promise->addResult({info});
+        promise->addResult(QList<PromptInfo>{info});
         promise->finish();
         return promise->future();
     }
@@ -271,7 +271,7 @@ public:
     {
         auto p = std::make_shared<QPromise<QList<PromptInfo>>>();
         p->start();
-        p->addResult({});
+        p->addResult(QList<PromptInfo>{});
         p->finish();
         return p->future();
     }
@@ -280,7 +280,7 @@ public:
     {
         auto p = std::make_shared<QPromise<PromptGetResult>>();
         p->start();
-        p->addResult({});
+        p->addResult(PromptGetResult{});
         p->finish();
         return p->future();
     }

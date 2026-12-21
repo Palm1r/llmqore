@@ -106,7 +106,7 @@ HttpStream::~HttpStream()
 {
     if (m_impl->reply && !m_impl->aborted) {
         m_impl->reply->disconnect(this);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
         if (!m_impl->reply->isFinished())
             m_impl->reply->abort();
 #endif
@@ -152,7 +152,7 @@ void HttpStream::abort()
     m_impl->aborted = true;
     if (m_impl->reply) {
         m_impl->reply->disconnect(this);
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
         m_impl->reply->deleteLater();
 #else
         if (!m_impl->reply->isFinished())
