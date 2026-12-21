@@ -56,6 +56,12 @@ QString idToString(const QJsonValue &id)
 
 namespace {
 
+const QString &progressHandlePrefix()
+{
+    static const QString prefix = QUuid::createUuid().toString(QUuid::WithoutBraces) + '/';
+    return prefix;
+}
+
 struct ErrorAnswer
 {
     int code = Rpc::ErrorCode::InternalError;
@@ -131,17 +137,19 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
                 incoming->cancelled = true;
         });
 
-    setNotificationHandler(QLatin1String(Method::Progress), [this](const QJsonObject &params) {
+    const QPointer<JsonRpcSession> session(this);
+    setNotificationHandler(QLatin1String(Method::Progress), [session](const QJsonObject &params) {
+        if (!session)
+            return;
         const QJsonValue token = params.value("progressToken");
         const double progress = params.value("progress").toDouble();
         const double total = params.value("total").toDouble();
         const QString message = params.value("message").toString();
-        const QPointer<JsonRpcSession> alive(this);
-        emit progressReceived(idToString(token), progress, total, message);
-        if (!alive || !token.isString())
+        emit session->progressReceived(idToString(token), progress, total, message);
+        if (!session || !token.isString())
             return;
 
-        const auto handlers = m_progressHandlers;
+        const auto handlers = session->m_progressHandlers;
         const auto it = handlers.constFind(token.toString());
         if (it != handlers.cend()) {
             try {
@@ -338,11 +346,14 @@ void JsonRpcSession::sendProgress(
     if (progressToken.isEmpty())
         return;
     QJsonValue wireToken = progressToken;
-    for (auto it = m_incoming.cbegin(); it != m_incoming.cend(); ++it) {
-        if (it->progressHandle == progressToken) {
-            wireToken = it->progressToken;
-            break;
-        }
+    if (progressToken.startsWith(progressHandlePrefix())) {
+        const auto it = std::find_if(
+            m_incoming.cbegin(), m_incoming.cend(), [&](const IncomingRequest &request) {
+                return request.progressHandle == progressToken;
+            });
+        if (it == m_incoming.cend() || it->cancelled)
+            return;
+        wireToken = it->progressToken;
     }
     QJsonObject params{
         {"progressToken", wireToken},
@@ -431,9 +442,10 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
 
     const QJsonObject meta = params.value("_meta").toObject();
     const QJsonValue progressToken = meta.value("progressToken");
-    m_currentProgressToken = progressToken.toString();
-    if (progressToken.isDouble() || (progressToken.isString() && m_currentProgressToken.isEmpty()))
-        m_currentProgressToken = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_currentProgressToken.clear();
+    if (progressToken.isDouble() || progressToken.isString())
+        m_currentProgressToken = progressHandlePrefix()
+                                 + QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (!idStr.isEmpty())
         m_incoming.insert(idStr, IncomingRequest{progressToken, m_currentProgressToken});
 
