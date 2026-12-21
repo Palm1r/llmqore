@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFutureWatcher>
 #include <QHostAddress>
@@ -21,12 +22,16 @@
 #include <QSignalSpy>
 
 #include <LLMQore/BaseTool.hpp>
+#include <LLMQore/CallbackElicitationProvider.hpp>
+#include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/HttpClient.hpp>
 #include <LLMQore/HttpStream.hpp>
 #include <LLMQore/McpClient.hpp>
 #include <LLMQore/McpHttpServerTransport.hpp>
 #include <LLMQore/McpHttpTransport.hpp>
 #include <LLMQore/McpServer.hpp>
+#include <LLMQore/RpcExceptions.hpp>
+#include <LLMQore/SSEParser.hpp>
 
 #include "FakeHttpTransport.hpp"
 
@@ -3184,6 +3189,478 @@ TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)
     ASSERT_TRUE(waitForSignal(messages, 1));
     ASSERT_EQ(messages.size(), 1);
     EXPECT_EQ(messages.first().at(0).toString(), "info");
+}
+
+namespace {
+
+template<typename Predicate>
+bool eventually(Predicate holds, std::chrono::milliseconds timeout = kDefaultWaitTimeout)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!holds() && timer.elapsed() < timeout.count())
+        pumpEventLoop(std::chrono::milliseconds(5));
+    return holds();
+}
+
+class AskingTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    explicit AskingTool(McpServer *server)
+        : BaseTool(server)
+        , m_server(server)
+    {}
+    QString id() const override { return "ask"; }
+    QString displayName() const override { return "Ask"; }
+    QString description() const override { return "Asks the user before it answers"; }
+    QJsonObject parametersSchema() const override { return QJsonObject{{"type", "object"}}; }
+    QFuture<LLMQore::ToolResult> executeAsync(const QJsonObject &input) override
+    {
+        ElicitRequestParams params;
+        params.message = input.value("question").toString();
+        params.requestedSchema = QJsonObject{{"type", "object"}};
+        return LLMQore::compat(m_server->createElicitation(params, std::chrono::seconds(5)))
+            .then(this, [](const ElicitResult &reply) {
+                return LLMQore::ToolResult::text(reply.content.value("answer").toString());
+            });
+    }
+
+private:
+    McpServer *m_server;
+};
+
+class ReportingTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    explicit ReportingTool(McpServer *server)
+        : BaseTool(server)
+        , m_server(server)
+    {}
+    QString id() const override { return "report"; }
+    QString displayName() const override { return "Report"; }
+    QString description() const override { return "Reports progress and stays open"; }
+    QJsonObject parametersSchema() const override { return QJsonObject{{"type", "object"}}; }
+    QFuture<LLMQore::ToolResult> executeAsync(const QJsonObject &) override
+    {
+        Rpc::JsonRpcSession *session = m_server->session();
+        session->sendProgress(session->currentProgressToken(), 1, 2, "halfway");
+        m_result.start();
+        return m_result.future();
+    }
+    void complete()
+    {
+        m_result.addResult(LLMQore::ToolResult::text("reported"));
+        m_result.finish();
+    }
+
+private:
+    McpServer *m_server;
+    QPromise<LLMQore::ToolResult> m_result;
+};
+
+class HttpToolSession
+{
+public:
+    HttpToolSession()
+        : server(&http.transport, McpServerConfig{})
+        , provider([this](const ElicitRequestParams &params) {
+            questions.append(params.message);
+            return ElicitResult{
+                QString::fromLatin1(ElicitAction::Accept),
+                QJsonObject{{"answer", "re: " + params.message}}};
+        })
+    {
+        server.start();
+        HttpTransportConfig config;
+        config.endpoint = http.endpoint();
+        clientTransport = std::make_unique<McpStreamableHttpTransport>(config);
+        client = std::make_unique<McpClient>(clientTransport.get());
+        client->setElicitationProvider(&provider);
+        waitForFuture(client->connectAndInitialize());
+    }
+
+    ServerUnderTest http;
+    McpServer server;
+    QStringList questions;
+    CallbackElicitationProvider provider;
+    std::unique_ptr<McpStreamableHttpTransport> clientTransport;
+    std::unique_ptr<McpClient> client;
+};
+
+class OpenCall
+{
+public:
+    OpenCall(ServerUnderTest &server, const QJsonObject &request)
+    {
+        QNetworkRequest post(server.endpoint());
+        post.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        post.setRawHeader("Mcp-Session-Id", server.transport.sessionId().toUtf8());
+        m_stream = server.http.openStream(post, QByteArrayView("POST"), compact(request));
+        QObject::connect(
+            m_stream, &HttpStream::chunkReceived, m_stream, [this](const QByteArray &chunk) {
+                m_body.append(chunk);
+                const QList<SSEEvent> events = m_events.append(chunk);
+                for (const SSEEvent &event : events)
+                    m_messages.append(QJsonDocument::fromJson(event.data).object());
+            });
+        QObject::connect(m_stream, &HttpStream::finished, m_stream, [this]() { m_closed = true; });
+    }
+    ~OpenCall() { delete m_stream; }
+
+    Q_DISABLE_COPY_MOVE(OpenCall)
+
+    bool receives(int count) const
+    {
+        return eventually([this, count]() { return m_messages.size() >= count; });
+    }
+    bool closes() const
+    {
+        return eventually([this]() { return m_closed; });
+    }
+    void drop() { m_stream->abort(); }
+
+    bool isClosed() const { return m_closed; }
+    int status() const { return m_stream->statusCode(); }
+    QString contentType() const { return m_stream->contentType(); }
+    QByteArray body() const { return m_body; }
+    const QList<QJsonObject> &messages() const { return m_messages; }
+
+private:
+    HttpStream *m_stream = nullptr;
+    SSEParser m_events;
+    QByteArray m_body;
+    QList<QJsonObject> m_messages;
+    bool m_closed = false;
+};
+
+QJsonObject toolCall(int id, const QString &progressToken = {})
+{
+    QJsonObject call = jsonRpcRequest(id, "tools/call");
+    if (!progressToken.isEmpty()) {
+        call.insert("params", QJsonObject{{"_meta", QJsonObject{{"progressToken", progressToken}}}});
+    }
+    return call;
+}
+
+QJsonObject serverRequest(const QString &id)
+{
+    return QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"method", "elicitation/create"}};
+}
+
+QJsonObject clientAnswer(const QString &id)
+{
+    return QJsonObject{{"jsonrpc", "2.0"}, {"id", id}, {"result", QJsonObject{}}};
+}
+
+QJsonObject progressFor(const QString &token)
+{
+    return QJsonObject{
+        {"jsonrpc", "2.0"},
+        {"method", "notifications/progress"},
+        {"params", QJsonObject{{"progressToken", token}, {"progress", 1}}},
+    };
+}
+
+QJsonObject notification(const QString &method)
+{
+    return QJsonObject{{"jsonrpc", "2.0"}, {"method", method}};
+}
+
+QString questionOf(int callId)
+{
+    return QString("question-%1").arg(callId);
+}
+
+void askDuringEveryCall(McpHttpServerTransport &transport)
+{
+    QObject::connect(
+        &transport,
+        &Rpc::Transport::messageReceived,
+        &transport,
+        [&transport](const QJsonObject &message) {
+            if (Rpc::classify(message) == Rpc::MessageKind::Request)
+                transport.send(serverRequest(questionOf(message.value("id").toInt())));
+        });
+}
+
+} // namespace
+
+TEST_F(McpHttpServerTest, ServerAsksTheClientWhileTheToolCallIsOpen)
+{
+    HttpToolSession session;
+    session.server.addTool(new AskingTool(&session.server));
+
+    const QFuture<LLMQore::ToolResult> call
+        = session.client->callTool("ask", QJsonObject{{"question", "name?"}});
+
+    ASSERT_TRUE(eventually([&call]() { return call.isFinished(); }))
+        << "the client sends nothing until the call is answered, so the question must not wait";
+    EXPECT_EQ(call.result().asText(), "re: name?");
+    EXPECT_EQ(session.questions, QStringList{"name?"});
+}
+
+TEST_F(McpHttpServerTest, ServerReportsProgressWhileTheToolCallIsOpen)
+{
+    HttpToolSession session;
+    auto *tool = new ReportingTool(&session.server);
+    session.server.addTool(tool);
+
+    QStringList reports;
+    const McpClient::CancellableToolCall call = session.client->callToolWithProgress(
+        "report", {}, [&reports](double, double, const QString &message) {
+            reports.append(message);
+        });
+
+    ASSERT_TRUE(eventually([&reports]() { return !reports.isEmpty(); }));
+    EXPECT_EQ(reports, QStringList{"halfway"});
+    EXPECT_FALSE(call.future.isFinished());
+
+    tool->complete();
+    ASSERT_TRUE(eventually([&call]() { return call.future.isFinished(); }));
+    EXPECT_EQ(call.future.result().asText(), "reported");
+}
+
+TEST_F(McpHttpServerTest, ServerAsksDuringTwoConcurrentToolCalls)
+{
+    HttpToolSession session;
+    session.server.addTool(new AskingTool(&session.server));
+
+    const QFuture<LLMQore::ToolResult> first
+        = session.client->callTool("ask", QJsonObject{{"question", "first?"}});
+    const QFuture<LLMQore::ToolResult> second
+        = session.client->callTool("ask", QJsonObject{{"question", "second?"}});
+
+    ASSERT_TRUE(eventually([&]() { return first.isFinished() && second.isFinished(); }));
+    EXPECT_EQ(first.result().asText(), "re: first?");
+    EXPECT_EQ(second.result().asText(), "re: second?");
+}
+
+TEST_F(McpHttpServerTest, ServerSendsEachCallItsOwnRequestsAndProgress)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    askDuringEveryCall(server.transport);
+
+    OpenCall first(server, toolCall(1, "token-1"));
+    ASSERT_TRUE(first.receives(1));
+    OpenCall second(server, toolCall(2, "token-2"));
+    ASSERT_TRUE(second.receives(1));
+
+    server.transport.send(progressFor("token-2"));
+    server.transport.send(progressFor("token-1"));
+    server.transport.send(jsonRpcResult(2, "second"));
+    ASSERT_TRUE(second.closes());
+    EXPECT_FALSE(first.isClosed()) << "an answer ends only the stream of its own call";
+    server.transport.send(jsonRpcResult(1, "first"));
+    ASSERT_TRUE(first.closes());
+
+    EXPECT_EQ(first.status(), 200);
+    EXPECT_EQ(first.contentType(), QLatin1String("text/event-stream"));
+    EXPECT_EQ(
+        first.messages(),
+        (QList<QJsonObject>{
+            serverRequest(questionOf(1)), progressFor("token-1"), jsonRpcResult(1, "first")}));
+    EXPECT_EQ(
+        second.messages(),
+        (QList<QJsonObject>{
+            serverRequest(questionOf(2)), progressFor("token-2"), jsonRpcResult(2, "second")}));
+}
+
+TEST_F(McpHttpServerTest, ServerSendsAMessageOfNoKnownCallOnTheOldestOpenOne)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    QSignalSpy received(&server.transport, &Rpc::Transport::messageReceived);
+
+    OpenCall oldest(server, toolCall(1));
+    ASSERT_TRUE(waitForSignal(received, 1));
+    OpenCall newest(server, toolCall(2));
+    ASSERT_TRUE(waitForSignal(received, 2));
+
+    server.transport.send(serverRequest("late"));
+    ASSERT_TRUE(oldest.receives(1));
+    server.transport.send(jsonRpcResult(1, "done"));
+    server.transport.send(jsonRpcResult(2, "done"));
+    ASSERT_TRUE(oldest.closes());
+    ASSERT_TRUE(newest.closes());
+
+    EXPECT_EQ(
+        oldest.messages(), (QList<QJsonObject>{serverRequest("late"), jsonRpcResult(1, "done")}));
+    EXPECT_EQ(newest.contentType(), QLatin1String("application/json"))
+        << "a call without messages of its own keeps the plain JSON answer";
+    EXPECT_EQ(newest.body(), compact(jsonRpcResult(2, "done")));
+}
+
+TEST_F(McpHttpServerTest, ServerReportsAnInvalidMessageToThePostThatCarriedIt)
+{
+    ServerUnderTest http;
+    McpServer server(&http.transport, McpServerConfig{});
+    server.start();
+    QSignalSpy received(&http.transport, &Rpc::Transport::messageReceived);
+    QPromise<QJsonValue> unanswered;
+    unanswered.start();
+    server.session()->setRequestHandler("tools/call", [&unanswered](const QJsonObject &) {
+        return unanswered.future();
+    });
+
+    OpenCall call(http, toolCall(1));
+    ASSERT_TRUE(waitForSignal(received, 1));
+    const HttpResponse refused
+        = http.request("POST", http.transport.sessionId(), compact(QJsonObject{{"jsonrpc", "2.0"}}));
+
+    EXPECT_EQ(refused.contentType(), QLatin1String("text/event-stream"));
+    EXPECT_TRUE(refused.body.contains("Invalid Request")) << refused.body.toStdString();
+    EXPECT_TRUE(call.messages().isEmpty()) << "the open call did not cause the error";
+}
+
+TEST_F(McpHttpServerTest, ServerSendsQueuedMessagesBeforeThoseOfTheOpenCall)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    server.transport.send(notification("notifications/idle"));
+    askDuringEveryCall(server.transport);
+
+    OpenCall call(server, toolCall(1));
+    ASSERT_TRUE(call.receives(2));
+
+    EXPECT_EQ(
+        call.messages(),
+        (QList<QJsonObject>{notification("notifications/idle"), serverRequest(questionOf(1))}));
+    EXPECT_EQ(server.notify({}).statusCode, 202) << "a delivered message must leave the queue";
+}
+
+TEST_F(McpHttpServerTest, ServerFailsTheRequestsOfACallTheClientDropped)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    askDuringEveryCall(server.transport);
+    QSignalSpy failed(&server.transport, &Rpc::Transport::sendFailed);
+
+    OpenCall kept(server, toolCall(1, "token-1"));
+    ASSERT_TRUE(kept.receives(1));
+    OpenCall dropped(server, toolCall(2, "token-2"));
+    ASSERT_TRUE(dropped.receives(1));
+
+    dropped.drop();
+    ASSERT_TRUE(waitForSignal(failed, 1));
+    EXPECT_EQ(failed.first().at(0).toJsonObject(), serverRequest(questionOf(2)));
+
+    server.transport.send(progressFor("token-2"));
+    server.transport.send(jsonRpcResult(1, "done"));
+    ASSERT_TRUE(kept.closes());
+    EXPECT_EQ(
+        kept.messages(),
+        (QList<QJsonObject>{serverRequest(questionOf(1)), jsonRpcResult(1, "done")}))
+        << "progress of a dropped call belongs to no other call";
+    EXPECT_EQ(failed.size(), 1);
+}
+
+TEST_F(McpHttpServerTest, ServerKeepsTheRequestsOfAnAnsweredCall)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    askDuringEveryCall(server.transport);
+    QSignalSpy failed(&server.transport, &Rpc::Transport::sendFailed);
+
+    OpenCall call(server, toolCall(1));
+    ASSERT_TRUE(call.receives(1));
+    server.transport.send(jsonRpcResult(1, "done"));
+    ASSERT_TRUE(call.closes());
+    pumpEventLoop(std::chrono::milliseconds(50));
+
+    EXPECT_EQ(failed.size(), 0) << "the client has the request and can still answer it";
+}
+
+TEST_F(McpHttpServerTest, ServerFailsItsRequestsWhenTheClientEndsTheSession)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    server.transport.send(serverRequest("queued"));
+    askDuringEveryCall(server.transport);
+    QSignalSpy failed(&server.transport, &Rpc::Transport::sendFailed);
+
+    OpenCall call(server, toolCall(1));
+    ASSERT_TRUE(call.receives(2));
+    EXPECT_EQ(server.request("DELETE", server.transport.sessionId()).statusCode, 200);
+
+    EXPECT_TRUE(call.closes());
+    QStringList ids;
+    for (const QList<QVariant> &failure : std::as_const(failed))
+        ids.append(failure.at(0).toJsonObject().value("id").toString());
+    ids.sort();
+    EXPECT_EQ(ids, (QStringList{questionOf(1), "queued"})) << "nobody is left to answer them";
+}
+
+TEST_F(McpHttpServerTest, ServerAnswersATimedOutCallOnTheResponseItHasOpen)
+{
+    HttpServerConfig config = loopbackServerConfig();
+    config.pendingResponseTimeoutMs = 150;
+    ServerUnderTest server(config);
+    server.transport.start();
+
+    OpenCall silent(server, toolCall(1));
+    ASSERT_TRUE(silent.closes());
+    EXPECT_EQ(silent.status(), 504);
+
+    QSignalSpy received(&server.transport, &Rpc::Transport::messageReceived);
+    OpenCall streamed(server, toolCall(2, "token-2"));
+    ASSERT_TRUE(waitForSignal(received, 1));
+    server.transport.send(progressFor("token-2"));
+    ASSERT_TRUE(streamed.closes());
+    EXPECT_EQ(streamed.status(), 200);
+    ASSERT_EQ(streamed.messages().size(), 2);
+    const QJsonObject answer = streamed.messages().last();
+    EXPECT_EQ(answer.value("id"), QJsonValue(2));
+    EXPECT_EQ(answer.value("error").toObject().value("code").toInt(), Rpc::ErrorCode::InternalError);
+}
+
+TEST_F(McpHttpServerTest, ServerDoesNotTimeOutACallThatWaitsForTheClient)
+{
+    HttpServerConfig config = loopbackServerConfig();
+    config.pendingResponseTimeoutMs = 150;
+    ServerUnderTest server(config);
+    server.transport.start();
+    askDuringEveryCall(server.transport);
+
+    OpenCall call(server, toolCall(1));
+    ASSERT_TRUE(call.receives(1));
+    pumpEventLoop(std::chrono::milliseconds(500));
+    ASSERT_FALSE(call.isClosed()) << "a person may take longer than the response timeout";
+
+    EXPECT_EQ(
+        server.request("POST", server.transport.sessionId(), compact(clientAnswer(questionOf(1))))
+            .statusCode,
+        202);
+    ASSERT_TRUE(call.closes()) << "once answered, the call is under the timeout again";
+    ASSERT_EQ(call.messages().size(), 2);
+    EXPECT_TRUE(call.messages().last().contains("error"));
+}
+
+TEST_F(McpHttpServerTest, ServerWithdrawsARequestOnTheStreamThatCarriedIt)
+{
+    ServerUnderTest server;
+    server.transport.start();
+    askDuringEveryCall(server.transport);
+    QSignalSpy failed(&server.transport, &Rpc::Transport::sendFailed);
+
+    OpenCall first(server, toolCall(1));
+    ASSERT_TRUE(first.receives(1));
+    OpenCall second(server, toolCall(2));
+    ASSERT_TRUE(second.receives(1));
+
+    QJsonObject withdrawal = notification("notifications/cancelled");
+    withdrawal.insert("params", QJsonObject{{"requestId", questionOf(2)}});
+    server.transport.send(withdrawal);
+
+    ASSERT_TRUE(second.receives(2));
+    EXPECT_EQ(second.messages().last(), withdrawal);
+    EXPECT_EQ(first.messages().size(), 1);
+
+    second.drop();
+    pumpEventLoop(std::chrono::milliseconds(50));
+    EXPECT_EQ(failed.size(), 0) << "a withdrawn request is settled";
 }
 
 namespace {

@@ -18,7 +18,7 @@ Server → client direction for collecting structured information from end user.
 
 ## Flow over HTTP
 
-Identical to sampling: buffered when no matching client socket, piggybacked onto next client POST.
+Identical to sampling: sent at once on the open response of the call the tool is running for, queued for the next client POST when no request is open. See [`http-transport.md`](http-transport.md).
 
 ## URL mode (2025-11-25)
 

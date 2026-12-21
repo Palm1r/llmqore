@@ -25,7 +25,7 @@ McpServer short-circuits with Rpc::ProtocolError when not initialized or client 
 
 ## Flow over HTTP
 
-Sampling requests from the server are buffered when no matching client socket exists. The next client POST picks them up as an SSE event. The client drives BaseClient, then POSTs the result back as a new request, which is routed to the pending promise.
+A sampling request sent while a client request is open, for example from a tool, goes out at once as an SSE event on the response to that request. With no request open it is queued, and the next client POST picks it up. See [`http-transport.md`](http-transport.md). The client drives BaseClient, then POSTs the result back as a new request, which is routed to the pending promise.
 
 ## Stop reason passthrough
 
