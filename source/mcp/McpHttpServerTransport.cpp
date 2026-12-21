@@ -11,6 +11,7 @@
 #include <LLMQore/SSEParser.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include <QAbstractSocket>
@@ -111,7 +112,7 @@ struct McpHttpServerTransport::Impl
     QString sessionId;
     QSet<QString> endedSessions;
 
-    QHash<QTcpSocket *, HttpRequestParser> connections;
+    QHash<QTcpSocket *, std::optional<HttpRequestParser>> connections;
 
     QHash<QJsonValue, PendingRequestEntry> pendingByRequestId;
     quint64 arrivals = 0;
@@ -467,52 +468,44 @@ struct McpHttpServerTransport::Impl
         if (it == connections.end())
             return;
 
-        it->feed(client->readAll());
+        const QByteArray bytes = client->readAll();
+        auto &parser = it.value();
+        if (!parser)
+            return;
+        parser->feed(bytes);
+        switch (parser->parseNext()) {
+        case HttpRequestParser::Status::NeedMoreData:
+            return;
 
-        while (true) {
-            switch (it->parseNext()) {
-            case HttpRequestParser::Status::NeedMoreData:
-                return;
+        case HttpRequestParser::Status::Complete: {
+            const HttpRequest req = parser->takeRequest();
+            parser.reset();
+            processRequest(client, req);
+            return;
+        }
 
-            case HttpRequestParser::Status::Complete: {
-                const QPointer<McpHttpServerTransport> alive(q);
-                const QPointer<QTcpSocket> socket(client);
-                const HttpRequest req = it->takeRequest();
-                processRequest(client, req);
-                if (!alive || !socket || socket->state() != QAbstractSocket::ConnectedState)
-                    return;
-                it = connections.find(client);
-                if (it == connections.end())
-                    return;
-                continue;
-            }
+        case HttpRequestParser::Status::HeaderOverflow:
+            qCWarning(llmMcpLog).noquote()
+                << QString("Rejecting request: header block exceeds %1 bytes")
+                       .arg(config.maxHeaderBytes);
+            respondWithStatus(client, 431, "Request Header Fields Too Large");
+            return;
 
-            case HttpRequestParser::Status::HeaderOverflow:
-                qCWarning(llmMcpLog).noquote()
-                    << QString("Rejecting request: header block exceeds %1 bytes")
-                           .arg(config.maxHeaderBytes);
-                respondWithStatus(client, 431, "Request Header Fields Too Large");
-                return;
+        case HttpRequestParser::Status::BodyTooLarge:
+            qCWarning(llmMcpLog).noquote()
+                << QString("Rejecting request: body exceeds %1 bytes").arg(config.maxBodyBytes);
+            respondWithStatus(client, 413, "Payload Too Large");
+            return;
 
-            case HttpRequestParser::Status::BodyTooLarge:
-                qCWarning(llmMcpLog).noquote()
-                    << QString("Rejecting request: body exceeds %1 bytes")
-                           .arg(config.maxBodyBytes);
-                respondWithStatus(client, 413, "Payload Too Large");
-                return;
+        case HttpRequestParser::Status::InvalidContentLength:
+            qCWarning(llmMcpLog).noquote() << "Rejecting request: invalid Content-Length";
+            respondWithStatus(client, 400, "Bad Request");
+            return;
 
-            case HttpRequestParser::Status::InvalidContentLength:
-                qCWarning(llmMcpLog).noquote()
-                    << "Rejecting request: invalid Content-Length";
-                respondWithStatus(client, 400, "Bad Request");
-                return;
-
-            case HttpRequestParser::Status::InvalidRequestLine:
-                qCWarning(llmMcpLog).noquote()
-                    << "Rejecting request: malformed request line";
-                respondWithStatus(client, 400, "Bad Request");
-                return;
-            }
+        case HttpRequestParser::Status::InvalidRequestLine:
+            qCWarning(llmMcpLog).noquote() << "Rejecting request: malformed request line";
+            respondWithStatus(client, 400, "Bad Request");
+            return;
         }
     }
 
