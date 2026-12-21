@@ -20,6 +20,7 @@
 #include <LLMQore/HttpResponse.hpp>
 #include <LLMQore/HttpTransport.hpp>
 #include <LLMQore/HttpTransportError.hpp>
+#include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/Log.hpp>
 #include <LLMQore/McpTypes.hpp>
 #include <LLMQore/SSEParser.hpp>
@@ -111,6 +112,8 @@ struct McpStreamableHttpTransport::Impl
             startNewSession();
 
         QNetworkRequest req(config.endpoint);
+        if (Rpc::classify(message) == Rpc::MessageKind::Response)
+            req.setPriority(QNetworkRequest::HighPriority);
         req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
         req.setRawHeader("Accept", "application/json, text/event-stream");
         req.setTransferTimeout(config.requestTimeoutMs);

@@ -72,7 +72,7 @@ Tests use it to drive provider clients and MCP-over-HTTP end to end without a so
 
 ## HttpClient
 
-The production `HttpTransport`. Wraps one `QNetworkAccessManager`. Must be used from the owning thread.
+The production `HttpTransport` must be used from its owning thread. It creates a second `QNetworkAccessManager` on the first `HighPriority` request so long-running ordinary streams cannot occupy every connection needed for a reply. Both managers share the cookie jar and proxy settings.
 
 The **buffered** mode returns a future that resolves to an `HttpResponse` containing the status code, headers, and body. Any HTTP status (including 4xx/5xx) produces a valid response; only transport-level failures (DNS, timeout, SSL, abort, connection refused) propagate as exceptions. This mode is used for model listing, MCP HTTP transports, and non-streamed endpoints. The **streaming** mode returns a live `HttpStream` (caller takes ownership) used for all streamed LLM requests and HTTP MCP client transport.
 

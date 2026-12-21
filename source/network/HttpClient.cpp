@@ -7,6 +7,7 @@
 #include <memory>
 
 #include <QNetworkAccessManager>
+#include <QNetworkCookieJar>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -54,7 +55,22 @@ QNetworkReply *dispatchVerb(
 struct HttpClient::Impl
 {
     QNetworkAccessManager *manager = nullptr;
+    QNetworkAccessManager *priorityManager = nullptr;
     QList<QPointer<HttpStream>> streams;
+
+    QNetworkAccessManager *managerFor(const QNetworkRequest &request)
+    {
+        if (request.priority() != QNetworkRequest::HighPriority)
+            return manager;
+        if (!priorityManager) {
+            priorityManager = new QNetworkAccessManager(manager);
+            priorityManager->setProxy(manager->proxy());
+            QNetworkCookieJar *cookies = manager->cookieJar();
+            priorityManager->setCookieJar(cookies);
+            cookies->setParent(manager);
+        }
+        return priorityManager;
+    }
 };
 
 HttpClient::HttpClient(QObject *parent)
@@ -82,7 +98,7 @@ QFuture<HttpResponse> HttpClient::send(
     if (req.transferTimeout() == 0)
         req.setTransferTimeout(transferTimeoutMs());
 
-    QNetworkReply *reply = dispatchVerb(m_impl->manager, req, verb, body);
+    QNetworkReply *reply = dispatchVerb(m_impl->managerFor(req), req, verb, body);
 
     connect(reply, &QNetworkReply::finished, this, [replyGuard = QPointer<QNetworkReply>(reply), promise]() {
         if (!replyGuard) {
@@ -130,7 +146,7 @@ HttpStream *HttpClient::openStream(
     if (req.transferTimeout() == 0)
         req.setTransferTimeout(transferTimeoutMs());
 
-    QNetworkReply *reply = dispatchVerb(m_impl->manager, req, verb, body);
+    QNetworkReply *reply = dispatchVerb(m_impl->managerFor(req), req, verb, body);
     auto *stream = new HttpStream(reply);
 
     auto &streams = m_impl->streams;
@@ -147,6 +163,8 @@ HttpStream *HttpClient::openStream(
 void HttpClient::setProxy(const QNetworkProxy &proxy)
 {
     m_impl->manager->setProxy(proxy);
+    if (m_impl->priorityManager)
+        m_impl->priorityManager->setProxy(proxy);
 }
 
 void HttpClient::setTransferTimeout(std::chrono::milliseconds timeout)
