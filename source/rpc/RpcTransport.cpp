@@ -14,8 +14,10 @@ Transport::Transport(QObject *parent)
 Transport::Transport(ResponseRouting routing, QObject *parent)
     : QObject(parent)
 {
-    if (routing == ResponseRouting::BySession)
+    if (routing == ResponseRouting::BySession) {
         connect(this, &Transport::messageReceived, this, &Transport::sessionMessageReceived);
+        connect(this, &Transport::sessionRequestAbandoned, this, &Transport::abandon);
+    }
     connect(this, &Transport::sessionEnded, this, &Transport::sessionEnding);
 }
 

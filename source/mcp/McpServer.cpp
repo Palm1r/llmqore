@@ -168,12 +168,10 @@ McpServer::McpServer(Rpc::Transport *transport, McpServerConfig config, QObject 
     , m_peer(new Rpc::ProtocolPeer(transport, this))
     , m_config(std::move(config))
 {
-    if (transport) {
-        connect(transport, &Rpc::Transport::sessionEnded, this, [this]() {
-            m_initialized = false;
-            m_clientCapabilities = {};
-        });
-    }
+    connect(session(), &Rpc::JsonRpcSession::sessionEnding, this, [this]() {
+        m_initialized = false;
+        m_clientCapabilities = {};
+    });
     installHandlers();
 }
 

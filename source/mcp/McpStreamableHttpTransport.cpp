@@ -606,7 +606,9 @@ struct McpStreamableHttpTransport::Impl
         return pending;
     }
 
-    void abandonExchange(const QString &requestId)
+    enum class IdMatch : quint8 { Exact, AllowNumeric };
+
+    void abandonExchange(const QString &requestId, IdMatch match)
     {
         std::shared_ptr<Exchange> abandoned;
         for (const std::shared_ptr<Exchange> &exchange : std::as_const(exchanges)) {
@@ -617,7 +619,8 @@ struct McpStreamableHttpTransport::Impl
                 abandoned = exchange;
                 break;
             }
-            if (id.isDouble() && !requestId.isEmpty() && Rpc::idToString(id) == requestId)
+            if (match == IdMatch::AllowNumeric && id.isDouble() && !requestId.isEmpty()
+                && Rpc::idToString(id) == requestId)
                 abandoned = exchange;
         }
         if (abandoned) {
@@ -662,6 +665,10 @@ McpStreamableHttpTransport::McpStreamableHttpTransport(
     m_impl->config.spec = McpHttpSpec::V2025_03_26;
     warnAboutProtocolHeaders(m_impl->config.headers);
     m_impl->http = resolveHttpTransport(transport, this, m_impl->config.requestTimeoutMs);
+    connect(
+        this, &McpStreamableHttpTransport::sessionRequestAbandoned, this, [this](const QString &id) {
+            m_impl->abandonExchange(id, Impl::IdMatch::Exact);
+        });
     m_impl->listenRetryTimer = new QTimer(this);
     m_impl->listenRetryTimer->setObjectName(QStringLiteral("listenRetryTimer"));
     m_impl->listenRetryTimer->setSingleShot(true);
@@ -719,7 +726,7 @@ void McpStreamableHttpTransport::send(const QJsonObject &message)
 
 void McpStreamableHttpTransport::abandon(const QString &requestId)
 {
-    m_impl->abandonExchange(requestId);
+    m_impl->abandonExchange(requestId, Impl::IdMatch::AllowNumeric);
 }
 
 const HttpTransportConfig &McpStreamableHttpTransport::config() const

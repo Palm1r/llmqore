@@ -766,6 +766,11 @@ McpHttpServerTransport::McpHttpServerTransport(HttpServerConfig config, QObject 
     m_impl->server = new QTcpServer(this);
     m_impl->sessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
+    connect(
+        this,
+        &McpHttpServerTransport::sessionRequestAbandoned,
+        this,
+        &McpHttpServerTransport::abandon);
     QObject::connect(m_impl->server, &QTcpServer::newConnection, this, [this]() {
         m_impl->onNewConnection();
     });

@@ -35,6 +35,7 @@ protected:
     enum class ResponseRouting : quint8 { BySession, ByTransport };
     Transport(ResponseRouting, QObject *parent);
     void deliverMessage(const QJsonObject &message, const QJsonValue &requestId);
+    Q_SIGNAL void sessionRequestAbandoned(const QString &requestId);
 
 private:
     friend class JsonRpcSession;

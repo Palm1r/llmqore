@@ -92,6 +92,7 @@ signals:
     void incomingRequest(const QString &method);
     void progressReceived(
         const QString &progressToken, double progress, double total, const QString &message);
+    void sessionEnding(QPrivateSignal);
 
 private slots:
     void onMessageReceived(const QJsonObject &message);
@@ -111,6 +112,7 @@ private:
         bool trackProgressToken);
 
     void abandonRequest(const QString &id, const QString &method, const QString &reason);
+    void abortPendingImpl(const QString &reason, bool endingSession);
 
     void dispatchRequest(const QJsonObject &message);
     void dispatchResponse(const QJsonObject &message);

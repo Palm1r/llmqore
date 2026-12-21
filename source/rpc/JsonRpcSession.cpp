@@ -126,7 +126,7 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
         connect(m_transport, &Transport::closed, this, &JsonRpcSession::onTransportClosed);
         connect(m_transport, &Transport::sessionEnding, this, [this]() {
             resetConnection();
-            abortPending(QStringLiteral("The client ended the session"));
+            abortPendingImpl(QStringLiteral("The client ended the session"), true);
         });
     }
 
@@ -291,7 +291,7 @@ void JsonRpcSession::abandonRequest(
         sendNotification(QLatin1String(Method::Cancelled), params);
     }
     if (transport && transport->isOpen())
-        transport->abandon(id);
+        emit transport->sessionRequestAbandoned(id);
 }
 
 void JsonRpcSession::sendNotification(const QString &method, const QJsonObject &params)
@@ -376,10 +376,14 @@ bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 
 void JsonRpcSession::abortPending(const QString &reason)
 {
-    if (m_pending.isEmpty())
+    abortPendingImpl(reason, false);
+}
+
+void JsonRpcSession::abortPendingImpl(const QString &reason, bool endingSession)
+{
+    if (m_pending.isEmpty() && !endingSession)
         return;
 
-    const QPointer<Transport> transport = m_transport;
     QHash<QString, Pending> pending;
     pending.swap(m_pending);
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
@@ -391,9 +395,14 @@ void JsonRpcSession::abortPending(const QString &reason)
             clearProgressHandler(it->progressToken);
     }
     const auto error = std::make_exception_ptr(TransportError(reason));
-    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
-        if (transport && transport->isOpen())
-            transport->abandon(it.key());
+    if (endingSession) {
+        emit sessionEnding(QPrivateSignal{});
+    } else {
+        const QPointer<Transport> transport = m_transport;
+        for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
+            if (transport && transport->isOpen())
+                emit transport->sessionRequestAbandoned(it.key());
+        }
     }
     for (const auto &request : std::as_const(pending)) {
         request.promise->setException(error);
