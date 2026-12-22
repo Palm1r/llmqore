@@ -70,6 +70,14 @@ ClientCapabilities AcpClient::clientCapabilities() const
     caps.terminal = !m_terminalProvider.isNull();
     if (m_booleanConfigOptions)
         caps.session.configOptions.boolean = BooleanConfigOptionCapabilities{};
+    if (!m_elicitationProvider.isNull()) {
+        ElicitationCapabilities ec;
+        if (m_elicitationProvider->supportsForm())
+            ec.form = ElicitationFormCapabilities{};
+        if (m_elicitationProvider->supportsUrl())
+            ec.url = ElicitationUrlCapabilities{};
+        caps.elicitation = ec;
+    }
     return caps;
 }
 
@@ -89,6 +97,13 @@ void AcpClient::setTerminalProvider(AcpTerminalProvider *provider)
 {
     LLMQORE_ASSERT_OWNING_THREAD();
     m_terminalProvider = provider;
+}
+
+void AcpClient::setElicitationProvider(AcpElicitationProvider *provider)
+{
+    LLMQORE_ASSERT_OWNING_THREAD();
+    LLMQORE_ASSERT_SAME_THREAD(provider);
+    m_elicitationProvider = provider;
 }
 
 void AcpClient::setBooleanConfigOptionsSupported(bool supported)
@@ -411,6 +426,40 @@ void AcpClient::installHandlers()
         [this](const QJsonObject &params) {
             const TerminalRefParams p = TerminalRefParams::fromJson(params);
             return m_terminalProvider->releaseTerminal(p.sessionId, p.terminalId);
+        });
+
+    m_peer->bindNotification(
+        QLatin1String(Method::ElicitationComplete), [this](const QJsonObject &params) {
+            const QString id = params.value("elicitationId").toString();
+            if (!id.isEmpty() && !m_elicitationProvider.isNull())
+                m_elicitationProvider->completeElicitation(id);
+        });
+
+    m_peer->bindRequest(
+        QLatin1String(Method::ElicitationCreate),
+        QStringLiteral("elicitation"),
+        []() { return true; },
+        [this](const QJsonObject &params) -> QFuture<CreateElicitationResult> {
+            const CreateElicitationParams p = CreateElicitationParams::fromJson(params);
+            const bool isForm = p.mode == QLatin1String(ElicitationMode::Form);
+            const bool isUrl = p.mode == QLatin1String(ElicitationMode::Url);
+            if (m_elicitationProvider.isNull() || (isForm && !m_elicitationProvider->supportsForm())
+                || (isUrl && !m_elicitationProvider->supportsUrl()) || (!isForm && !isUrl)) {
+                return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
+                    Rpc::ErrorCode::InvalidParams,
+                    QStringLiteral("Elicitation mode '%1' is not supported").arg(p.mode)));
+            }
+            if (isForm && !params.value("requestedSchema").isObject()) {
+                return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
+                    Rpc::ErrorCode::InvalidParams,
+                    QStringLiteral("Form elicitation requires requestedSchema")));
+            }
+            if (isUrl && (p.elicitationId.isEmpty() || p.url.isEmpty())) {
+                return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
+                    Rpc::ErrorCode::InvalidParams,
+                    QStringLiteral("URL elicitation requires elicitationId and url")));
+            }
+            return m_elicitationProvider->createElicitation(p);
         });
 }
 

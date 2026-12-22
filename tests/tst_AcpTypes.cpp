@@ -769,8 +769,119 @@ TEST(AcpTypes, ValueNamesMatchTheSchema)
     EXPECT_STREQ(SessionConfigOptionType::Select, "select");
     EXPECT_STREQ(SessionConfigOptionType::Boolean, "boolean");
 
+    EXPECT_STREQ(ElicitationMode::Form, "form");
+    EXPECT_STREQ(ElicitationMode::Url, "url");
+
+    EXPECT_STREQ(ElicitationAction::Accept, "accept");
+    EXPECT_STREQ(ElicitationAction::Decline, "decline");
+    EXPECT_STREQ(ElicitationAction::Cancel, "cancel");
+
+    EXPECT_STREQ(Method::ElicitationCreate, "elicitation/create");
+    EXPECT_STREQ(Method::ElicitationComplete, "elicitation/complete");
+
     EXPECT_EQ(ErrorCode::AuthRequired, -32000);
     EXPECT_EQ(ErrorCode::ResourceNotFound, -32002);
+}
+
+TEST(AcpTypes, ClientCapabilitiesElicitationMatchesTheSchema)
+{
+    ClientCapabilities omitted;
+    EXPECT_FALSE(omitted.toJson().contains("elicitation"));
+
+    ClientCapabilities formOnly;
+    formOnly.elicitation = ElicitationCapabilities{ElicitationFormCapabilities{}, std::nullopt};
+    EXPECT_EQ(
+        formOnly.toJson().value("elicitation").toObject(), QJsonObject({{"form", QJsonObject{}}}));
+
+    ClientCapabilities both;
+    both.elicitation
+        = ElicitationCapabilities{ElicitationFormCapabilities{}, ElicitationUrlCapabilities{}};
+    EXPECT_EQ(
+        both.toJson().value("elicitation").toObject(),
+        QJsonObject({{"form", QJsonObject{}}, {"url", QJsonObject{}}}));
+}
+
+TEST(AcpTypes, CreateElicitationParamsMatchesTheSchema)
+{
+    const QJsonObject schema{
+        {"type", "object"},
+        {"properties",
+         QJsonObject{
+             {"strategy",
+              QJsonObject{
+                  {"type", "string"},
+                  {"enum", QJsonArray{"conservative", "balanced", "aggressive"}}}}}},
+        {"required", QJsonArray{"strategy"}}};
+
+    const QJsonObject formWire{
+        {"sessionId", "sess_abc123"},
+        {"toolCallId", "call_7"},
+        {"mode", "form"},
+        {"message", "How should I approach this refactoring?"},
+        {"requestedSchema", schema}};
+    const CreateElicitationParams form = CreateElicitationParams::fromJson(formWire);
+    EXPECT_EQ(form.sessionId, "sess_abc123");
+    EXPECT_EQ(form.toolCallId, "call_7");
+    EXPECT_TRUE(form.requestId.isUndefined());
+    EXPECT_EQ(form.mode, "form");
+    EXPECT_EQ(form.message, "How should I approach this refactoring?");
+    EXPECT_EQ(form.requestedSchema, schema);
+    EXPECT_EQ(form.toJson(), formWire);
+
+    QJsonObject formNullToolCall = formWire;
+    formNullToolCall.insert("toolCallId", QJsonValue());
+    EXPECT_TRUE(CreateElicitationParams::fromJson(formNullToolCall).toolCallId.isEmpty());
+
+    const QJsonObject urlWire{
+        {"requestId", 12},
+        {"mode", "url"},
+        {"elicitationId", "github-oauth-001"},
+        {"url", "https://agent.example.com/connect?elicitationId=github-oauth-001"},
+        {"message", "Please authorize access to your repositories."}};
+    const CreateElicitationParams url = CreateElicitationParams::fromJson(urlWire);
+    EXPECT_TRUE(url.sessionId.isEmpty());
+    EXPECT_TRUE(url.requestId.isDouble());
+    EXPECT_EQ(url.requestId.toInt(), 12);
+    EXPECT_EQ(url.mode, "url");
+    EXPECT_EQ(url.elicitationId, "github-oauth-001");
+    EXPECT_EQ(url.url, "https://agent.example.com/connect?elicitationId=github-oauth-001");
+    EXPECT_EQ(url.message, "Please authorize access to your repositories.");
+    EXPECT_EQ(url.toJson(), urlWire);
+
+    QJsonObject stringRequestIdWire = urlWire;
+    stringRequestIdWire.insert("requestId", "req-12");
+    const CreateElicitationParams stringReq = CreateElicitationParams::fromJson(stringRequestIdWire);
+    EXPECT_TRUE(stringReq.requestId.isString());
+    EXPECT_EQ(stringReq.requestId.toString(), "req-12");
+    EXPECT_EQ(stringReq.toJson(), stringRequestIdWire);
+}
+
+TEST(AcpTypes, CreateElicitationResultMatchesTheSchema)
+{
+    const QJsonObject
+        acceptWire{{"action", "accept"}, {"content", QJsonObject{{"strategy", "balanced"}}}};
+    EXPECT_EQ(
+        CreateElicitationResult::accepted(QJsonObject{{"strategy", "balanced"}}).toJson(),
+        acceptWire);
+    const CreateElicitationResult accepted = CreateElicitationResult::fromJson(acceptWire);
+    EXPECT_EQ(accepted.action, "accept");
+    EXPECT_EQ(accepted.content, QJsonObject({{"strategy", "balanced"}}));
+
+    EXPECT_EQ(CreateElicitationResult::accepted().toJson(), QJsonObject({{"action", "accept"}}));
+    EXPECT_TRUE(
+        CreateElicitationResult::fromJson(
+            QJsonObject{{"action", "accept"}, {"content", QJsonValue()}})
+            .content.isEmpty());
+
+    CreateElicitationResult declined = CreateElicitationResult::declined();
+    declined.content = QJsonObject{{"ignored", true}};
+    EXPECT_EQ(declined.toJson(), QJsonObject({{"action", "decline"}}));
+    EXPECT_TRUE(
+        CreateElicitationResult::fromJson(
+            QJsonObject{{"action", "decline"}, {"content", QJsonObject{{"x", 1}}}})
+            .content.isEmpty());
+
+    EXPECT_EQ(CreateElicitationResult::cancelled().toJson(), QJsonObject({{"action", "cancel"}}));
 }
 
 } // namespace

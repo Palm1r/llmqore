@@ -19,6 +19,7 @@ and file locations.
 | FS provider (QFile impl) | [`include/LLMQore/DefaultFileSystemProvider.hpp`](../../include/LLMQore/DefaultFileSystemProvider.hpp) | [`source/acp/DefaultFileSystemProvider.cpp`](../../source/acp/DefaultFileSystemProvider.cpp) |
 | Terminal provider (interface) | [`include/LLMQore/AcpTerminalProvider.hpp`](../../include/LLMQore/AcpTerminalProvider.hpp) | — |
 | Terminal provider (QProcess impl) | [`include/LLMQore/TerminalManager.hpp`](../../include/LLMQore/TerminalManager.hpp) | [`source/acp/TerminalManager.cpp`](../../source/acp/TerminalManager.cpp) |
+| Elicitation provider (interface) | [`include/LLMQore/AcpElicitationProvider.hpp`](../../include/LLMQore/AcpElicitationProvider.hpp) | — |
 | Agent launch config | [`include/LLMQore/AcpAgentConfig.hpp`](../../include/LLMQore/AcpAgentConfig.hpp) | [`source/acp/AcpAgentConfig.cpp`](../../source/acp/AcpAgentConfig.cpp) |
 | Agent catalogue (JSON-loaded) | [`include/LLMQore/AcpAgentRegistry.hpp`](../../include/LLMQore/AcpAgentRegistry.hpp) | [`source/acp/AcpAgentRegistry.cpp`](../../source/acp/AcpAgentRegistry.cpp) |
 | GUI example (ACP path) | — | [`example/ChatController.cpp`](../../example/ChatController.cpp) + [`example/Main.qml`](../../example/Main.qml) |
@@ -105,6 +106,8 @@ Three design choices to note:
 | `terminal/wait_for_exit` | agent → host | ✓ `AcpTerminalProvider` |
 | `terminal/kill` | agent → host | ✓ `AcpTerminalProvider` |
 | `terminal/release` | agent → host | ✓ `AcpTerminalProvider` |
+| `elicitation/create` | agent → host | ✓ `AcpElicitationProvider` |
+| `elicitation/complete` | agent → host (notify) | ✓ `AcpElicitationProvider` |
 
 `session/update` variants handled: `user_message_chunk`, `agent_message_chunk`,
 `agent_thought_chunk`, `tool_call`, `tool_call_update` (merged by `toolCallId`),
@@ -182,11 +185,6 @@ touching the host provider. A different agent could close it; swap one in with
 - **Partial `tool_call_update` merging** — the agent sends many updates carrying only
   `toolCallId` plus one or two fields; `mergeToolCall` preserving prior `title` /
   `rawInput` across them is exercised for real.
-
-## Known gaps in our types
-
-- **`ClientCapabilities`** serialises `{fs, terminal, session.configOptions.boolean}`; the
-  agent also reads `elicitation.form` / `elicitation.url`, which we do not send.
 
 ## Still unvalidated
 

@@ -125,6 +125,7 @@ target_sources(LLMQore PRIVATE
     # --- ACP (Agent Client Protocol, host side) ---
     ${PROJECT_SOURCE_DIR}/include/LLMQore/Acp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpTypes.hpp
+    ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpElicitationProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpPermissionProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpFileSystemProvider.hpp
     ${PROJECT_SOURCE_DIR}/include/LLMQore/AcpTerminalProvider.hpp

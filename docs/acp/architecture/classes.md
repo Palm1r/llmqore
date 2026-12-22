@@ -79,9 +79,19 @@ classDiagram
         release(sessionId, terminalId)
     }
 
+    class AcpElicitationProvider {
+        <<abstract>>
+        // serve elicitation/create + elicitation/complete
+        supportsForm() bool
+        supportsUrl() bool
+        createElicitation(params) QFuture
+        completeElicitation(elicitationId)
+    }
+
     AcpClient --> AcpPermissionProvider : optional (advertises capability)
     AcpClient --> AcpFileSystemProvider : optional (advertises fs.*)
     AcpClient --> AcpTerminalProvider : optional (advertises terminal)
+    AcpClient --> AcpElicitationProvider : optional (advertises elicitation.*)
 
     class TerminalManager {
         // default AcpTerminalProvider
@@ -102,9 +112,9 @@ classDiagram
   (same rule as `Rpc::Transport` today). For stdio, `AcpClient::shutdown()` stops the
   transport, which terminates the agent child process gracefully then `kill()`s.
 - **Providers** (`AcpPermissionProvider`, `AcpFileSystemProvider`,
-  `AcpTerminalProvider`) — held by `AcpClient` as `QPointer`. Caller owns; they must
+  `AcpTerminalProvider`, `AcpElicitationProvider`) — held by `AcpClient` as `QPointer`. Caller owns; they must
   outlive the client. Absence of a provider ⇒ the matching capability is advertised
-  `false` in `initialize`.
+  `false` or omitted in `initialize`.
 - **`TerminalManager`'s child processes** — owned by the manager, keyed by
   `terminalId`. Released on `terminal/release`, on session end, or on manager
   destruction (each `QProcess` is killed).

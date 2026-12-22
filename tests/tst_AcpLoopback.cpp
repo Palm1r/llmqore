@@ -1217,3 +1217,215 @@ TEST_F(AcpLoopbackTest, TerminalCallsAreRefusedWhenNoProviderIsWired)
     delete serverTransport;
     delete clientTransport;
 }
+
+namespace {
+
+class RecordingElicitationProvider : public AcpElicitationProvider
+{
+public:
+    bool supportsForm() const override { return form; }
+    bool supportsUrl() const override { return url; }
+
+    QFuture<CreateElicitationResult> createElicitation(const CreateElicitationParams &params) override
+    {
+        received.append(params);
+        if (handler)
+            return LLMQore::readyFuture(handler(params));
+        return LLMQore::readyFuture(CreateElicitationResult::cancelled());
+    }
+
+    void completeElicitation(const QString &elicitationId) override
+    {
+        completed.append(elicitationId);
+    }
+
+    bool form = true;
+    bool url = false;
+    std::function<CreateElicitationResult(const CreateElicitationParams &)> handler;
+    QList<CreateElicitationParams> received;
+    QStringList completed;
+};
+
+int sendRequestExpectingRemoteError(
+    Rpc::JsonRpcSession *session, const char *method, const QJsonObject &params)
+{
+    try {
+        waitForFuture(session->sendRequest(QLatin1String(method), params));
+    } catch (const Rpc::RemoteError &e) {
+        return e.code();
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_F(AcpLoopbackTest, ElicitationWithoutProviderReturnsInvalidParams)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    QJsonObject seenCapabilities;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::Initialize), [&seenCapabilities](const QJsonObject &params) {
+            seenCapabilities = params.value("clientCapabilities").toObject();
+            return resolvedJson(InitializeResult{}.toJson());
+        });
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    EXPECT_FALSE(seenCapabilities.contains("elicitation"));
+
+    EXPECT_EQ(
+        sendRequestExpectingRemoteError(
+            agent.session(),
+            Method::ElicitationCreate,
+            QJsonObject{
+                {"sessionId", "sess-1"},
+                {"mode", "form"},
+                {"message", "Pick one"},
+                {"requestedSchema", QJsonObject{{"type", "object"}}}}),
+        Rpc::ErrorCode::InvalidParams);
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, ElicitationFormRequestReachesProviderAndReturnsContent)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    QJsonObject seenCapabilities;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::Initialize), [&seenCapabilities](const QJsonObject &params) {
+            seenCapabilities = params.value("clientCapabilities").toObject();
+            return resolvedJson(InitializeResult{}.toJson());
+        });
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    RecordingElicitationProvider provider;
+    provider.handler = [](const CreateElicitationParams &) {
+        return CreateElicitationResult::accepted(QJsonObject{{"strategy", "balanced"}});
+    };
+    client.setElicitationProvider(&provider);
+    waitForFuture(client.connectAndInitialize());
+
+    EXPECT_EQ(
+        seenCapabilities.value("elicitation").toObject(), QJsonObject({{"form", QJsonObject{}}}));
+
+    const QJsonObject reply = waitForFuture(
+                                  agent.session()->sendRequest(
+                                      QLatin1String(Method::ElicitationCreate),
+                                      QJsonObject{
+                                          {"sessionId", "sess-1"},
+                                          {"toolCallId", "call-42"},
+                                          {"mode", "form"},
+                                          {"message", "How should I proceed?"},
+                                          {"requestedSchema", QJsonObject{{"type", "object"}}}}))
+                                  .toObject();
+    EXPECT_EQ(
+        reply,
+        QJsonObject({{"action", "accept"}, {"content", QJsonObject{{"strategy", "balanced"}}}}));
+    ASSERT_EQ(provider.received.size(), 1);
+    EXPECT_EQ(provider.received.first().sessionId, "sess-1");
+    EXPECT_EQ(provider.received.first().toolCallId, "call-42");
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, ElicitationUnadvertisedModeReturnsInvalidParams)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    RecordingElicitationProvider provider;
+    client.setElicitationProvider(&provider);
+    waitForFuture(client.connectAndInitialize());
+
+    EXPECT_EQ(
+        sendRequestExpectingRemoteError(
+            agent.session(),
+            Method::ElicitationCreate,
+            QJsonObject{
+                {"requestId", 12},
+                {"mode", "url"},
+                {"elicitationId", "oauth-1"},
+                {"url", "https://example.com/auth"},
+                {"message", "Authorize"}}),
+        Rpc::ErrorCode::InvalidParams);
+    EXPECT_TRUE(provider.received.isEmpty());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, ElicitationUrlRequestPreservesNumericRequestId)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    QJsonObject seenCapabilities;
+    agent.session()->setRequestHandler(
+        QLatin1String(Method::Initialize), [&seenCapabilities](const QJsonObject &params) {
+            seenCapabilities = params.value("clientCapabilities").toObject();
+            return resolvedJson(InitializeResult{}.toJson());
+        });
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    RecordingElicitationProvider provider;
+    provider.form = false;
+    provider.url = true;
+    provider.handler = [](const CreateElicitationParams &) {
+        return CreateElicitationResult::accepted();
+    };
+    client.setElicitationProvider(&provider);
+    waitForFuture(client.connectAndInitialize());
+
+    EXPECT_EQ(seenCapabilities.value("elicitation").toObject(), QJsonObject({{"url", QJsonObject{}}}));
+
+    const QJsonObject reply = waitForFuture(agent.session()->sendRequest(
+                                                QLatin1String(Method::ElicitationCreate),
+                                                QJsonObject{
+                                                    {"requestId", 12},
+                                                    {"mode", "url"},
+                                                    {"elicitationId", "oauth-1"},
+                                                    {"url", "https://example.com/oauth"},
+                                                    {"message", "Sign in"}}))
+                                  .toObject();
+    EXPECT_EQ(reply, QJsonObject({{"action", "accept"}}));
+    ASSERT_EQ(provider.received.size(), 1);
+    EXPECT_TRUE(provider.received.first().requestId.isDouble());
+    EXPECT_EQ(provider.received.first().requestId.toInt(), 12);
+    EXPECT_EQ(provider.received.first().elicitationId, "oauth-1");
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
+TEST_F(AcpLoopbackTest, ElicitationCompleteReachesProviderBeforeAccept)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    AcpClient client(clientTransport);
+    RecordingElicitationProvider provider;
+    provider.url = true;
+    client.setElicitationProvider(&provider);
+    waitForFuture(client.connectAndInitialize());
+
+    agent.session()->sendNotification(
+        QLatin1String(Method::ElicitationComplete), QJsonObject{{"elicitationId", "oauth-1"}});
+
+    QEventLoop pump;
+    QTimer::singleShot(50, &pump, &QEventLoop::quit);
+    pump.exec();
+
+    EXPECT_EQ(provider.completed, QStringList{QStringLiteral("oauth-1")});
+
+    delete serverTransport;
+    delete clientTransport;
+}
