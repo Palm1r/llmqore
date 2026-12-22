@@ -317,7 +317,8 @@ void AcpClient::handleSessionUpdate(const QJsonObject &params)
     } else if (kind == QLatin1String(SessionUpdateKind::UsageUpdate)) {
         emit usageUpdated(sid, u.usage);
     } else if (kind == QLatin1String(SessionUpdateKind::SessionInfoUpdate)) {
-        emit sessionInfoUpdated(sid, u.title);
+        if (u.sessionInfo)
+            emit sessionInfoUpdated(sid, *u.sessionInfo);
     } else {
         qCDebug(llmAcpLog).noquote() << "ACP: unknown session/update kind:" << kind;
     }

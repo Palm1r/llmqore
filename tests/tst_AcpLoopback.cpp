@@ -677,6 +677,79 @@ TEST_F(AcpLoopbackTest, MessageChunksDeliverMessageId)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, SessionInfoUpdateDistinguishesAbsentNullAndValue)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    agent.session()
+        ->setRequestHandler(QLatin1String(Method::Prompt), [&agent](const QJsonObject &params) {
+            const QString sid = params.value("sessionId").toString();
+            const auto sendInfo = [&](const QJsonObject &update) {
+                agent.session()->sendNotification(
+                    QLatin1String(Method::SessionUpdate),
+                    QJsonObject{{"sessionId", sid}, {"update", update}});
+            };
+            sendInfo(
+                QJsonObject{
+                    {"sessionUpdate", "session_info_update"},
+                    {"title", "Refactor parser"},
+                    {"updatedAt", "2026-06-05T12:00:00Z"},
+                    {"_meta", QJsonObject{{"source", "auto"}}},
+                });
+            sendInfo(
+                QJsonObject{
+                    {"sessionUpdate", "session_info_update"},
+                    {"updatedAt", "2026-06-05T12:05:00Z"},
+                });
+            sendInfo(
+                QJsonObject{
+                    {"sessionUpdate", "session_info_update"},
+                    {"title", QJsonValue::Null},
+                });
+
+            PromptResult r;
+            r.stopReason = QString::fromLatin1(StopReason::EndTurn);
+            return resolvedJson(r.toJson());
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    const NewSessionResult ns = waitForFuture(client.newSession(NewSessionParams{}));
+
+    QList<SessionInfoUpdate> updates;
+    QObject::connect(
+        &client,
+        &AcpClient::sessionInfoUpdated,
+        [&](const QString &sid, const SessionInfoUpdate &info) {
+            EXPECT_EQ(sid, ns.sessionId);
+            updates.append(info);
+        });
+
+    waitForFuture(client.prompt(ns.sessionId, {ContentBlock::makeText("hi")}));
+
+    ASSERT_EQ(updates.size(), 3);
+
+    ASSERT_TRUE(updates.at(0).title.has_value());
+    EXPECT_EQ(*updates.at(0).title, "Refactor parser");
+    ASSERT_TRUE(updates.at(0).updatedAt.has_value());
+    EXPECT_EQ(*updates.at(0).updatedAt, "2026-06-05T12:00:00Z");
+    EXPECT_EQ(updates.at(0).meta, QJsonObject({{"source", "auto"}}));
+
+    EXPECT_FALSE(updates.at(1).title.has_value());
+    ASSERT_TRUE(updates.at(1).updatedAt.has_value());
+    EXPECT_EQ(*updates.at(1).updatedAt, "2026-06-05T12:05:00Z");
+    EXPECT_TRUE(updates.at(1).meta.isEmpty());
+
+    ASSERT_TRUE(updates.at(2).title.has_value());
+    EXPECT_TRUE(updates.at(2).title->isNull());
+    EXPECT_FALSE(updates.at(2).updatedAt.has_value());
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, CancelSendsNotificationAndTurnEndsCancelled)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

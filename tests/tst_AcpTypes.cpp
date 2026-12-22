@@ -534,18 +534,61 @@ TEST(AcpTypes, SessionUpdateUsageRoundTrip)
         << "usage must come back exactly as written, without the envelope's own key";
 }
 
-TEST(AcpTypes, SessionUpdateSessionInfoRoundTrip)
+TEST(AcpTypes, SessionInfoUpdateMatchesTheSchema)
 {
-    SessionUpdate u;
-    u.sessionUpdate = SessionUpdateKind::SessionInfoUpdate;
-    u.title = "Refactor the parser";
+    const QJsonObject full{
+        {"sessionUpdate", "session_info_update"},
+        {"title", "Refactor the parser"},
+        {"updatedAt", "2026-06-05T12:00:00Z"},
+        {"_meta", QJsonObject{{"source", "auto"}}},
+    };
+    const SessionUpdate parsedFull = SessionUpdate::fromJson(full);
+    EXPECT_EQ(parsedFull.sessionUpdate, "session_info_update");
+    ASSERT_TRUE(parsedFull.sessionInfo.has_value());
+    ASSERT_TRUE(parsedFull.sessionInfo->title.has_value());
+    EXPECT_FALSE(parsedFull.sessionInfo->title->isNull());
+    EXPECT_EQ(*parsedFull.sessionInfo->title, "Refactor the parser");
+    ASSERT_TRUE(parsedFull.sessionInfo->updatedAt.has_value());
+    EXPECT_FALSE(parsedFull.sessionInfo->updatedAt->isNull());
+    EXPECT_EQ(*parsedFull.sessionInfo->updatedAt, "2026-06-05T12:00:00Z");
+    EXPECT_EQ(parsedFull.sessionInfo->meta, QJsonObject({{"source", "auto"}}));
+    EXPECT_EQ(parsedFull.toJson(), full);
 
-    const QJsonObject obj = u.toJson();
-    EXPECT_EQ(obj.value("sessionUpdate").toString(), "session_info_update");
-    EXPECT_EQ(obj.value("title").toString(), "Refactor the parser");
+    const QJsonObject updatedAtOnly{
+        {"sessionUpdate", "session_info_update"},
+        {"updatedAt", "2026-06-05T12:05:00Z"},
+    };
+    const SessionUpdate parsedUpdatedAt = SessionUpdate::fromJson(updatedAtOnly);
+    ASSERT_TRUE(parsedUpdatedAt.sessionInfo.has_value());
+    EXPECT_FALSE(parsedUpdatedAt.sessionInfo->title.has_value());
+    ASSERT_TRUE(parsedUpdatedAt.sessionInfo->updatedAt.has_value());
+    EXPECT_EQ(*parsedUpdatedAt.sessionInfo->updatedAt, "2026-06-05T12:05:00Z");
+    EXPECT_TRUE(parsedUpdatedAt.sessionInfo->meta.isEmpty());
+    EXPECT_EQ(parsedUpdatedAt.toJson(), updatedAtOnly);
 
-    const SessionUpdate back = SessionUpdate::fromJson(obj);
-    EXPECT_EQ(back.title, "Refactor the parser");
+    const QJsonObject cleared{
+        {"sessionUpdate", "session_info_update"},
+        {"title", QJsonValue::Null},
+        {"updatedAt", QJsonValue::Null},
+    };
+    const SessionUpdate parsedCleared = SessionUpdate::fromJson(cleared);
+    ASSERT_TRUE(parsedCleared.sessionInfo.has_value());
+    ASSERT_TRUE(parsedCleared.sessionInfo->title.has_value());
+    EXPECT_TRUE(parsedCleared.sessionInfo->title->isNull());
+    ASSERT_TRUE(parsedCleared.sessionInfo->updatedAt.has_value());
+    EXPECT_TRUE(parsedCleared.sessionInfo->updatedAt->isNull());
+    EXPECT_EQ(parsedCleared.toJson(), cleared);
+
+    const QJsonObject emptyTitle{
+        {"sessionUpdate", "session_info_update"},
+        {"title", ""},
+    };
+    const SessionUpdate parsedEmpty = SessionUpdate::fromJson(emptyTitle);
+    ASSERT_TRUE(parsedEmpty.sessionInfo.has_value());
+    ASSERT_TRUE(parsedEmpty.sessionInfo->title.has_value());
+    EXPECT_FALSE(parsedEmpty.sessionInfo->title->isNull());
+    EXPECT_TRUE(parsedEmpty.sessionInfo->title->isEmpty());
+    EXPECT_EQ(parsedEmpty.toJson(), emptyTitle);
 }
 
 TEST(AcpTypes, SessionUpdateUnknownKindKeepsItsPayloadOut)
@@ -554,12 +597,18 @@ TEST(AcpTypes, SessionUpdateUnknownKindKeepsItsPayloadOut)
     u.sessionUpdate = SessionUpdateKind::CurrentModeUpdate;
     u.currentModeId = "plan";
     u.usage = QJsonObject{{"inputTokens", 5}};
-    u.title = "ignored";
+    u.sessionInfo = SessionInfoUpdate{
+        QStringLiteral("ignored"),
+        QStringLiteral("2026-06-05T12:00:00Z"),
+        QJsonObject{{"k", "v"}},
+    };
 
     const QJsonObject obj = u.toJson();
     EXPECT_EQ(obj.value("currentModeId").toString(), "plan");
     EXPECT_FALSE(obj.contains("inputTokens"));
     EXPECT_FALSE(obj.contains("title"));
+    EXPECT_FALSE(obj.contains("updatedAt"));
+    EXPECT_FALSE(obj.contains("_meta"));
 }
 
 TEST(AcpTypes, SessionNotificationRoundTrip)

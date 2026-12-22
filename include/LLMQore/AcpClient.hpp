@@ -131,7 +131,7 @@ signals:
     void configOptionsUpdated(
         const QString &sessionId, const QList<LLMQore::Acp::SessionConfigOption> &options);
     void usageUpdated(const QString &sessionId, const QJsonObject &usage);
-    void sessionInfoUpdated(const QString &sessionId, const QString &title);
+    void sessionInfoUpdated(const QString &sessionId, const LLMQore::Acp::SessionInfoUpdate &info);
 
     void promptFinished(const QString &sessionId, const QString &stopReason);
 

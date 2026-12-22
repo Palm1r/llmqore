@@ -617,6 +617,43 @@ AvailableCommand AvailableCommand::fromJson(const QJsonObject &obj)
     return c;
 }
 
+QJsonObject SessionInfoUpdate::toJson() const
+{
+    QJsonObject o;
+    if (title)
+        o.insert("title", title->isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(*title));
+    if (updatedAt) {
+        o.insert(
+            "updatedAt",
+            updatedAt->isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(*updatedAt));
+    }
+    if (!meta.isEmpty())
+        o.insert("_meta", meta);
+    return o;
+}
+
+SessionInfoUpdate SessionInfoUpdate::fromJson(const QJsonObject &obj)
+{
+    SessionInfoUpdate u;
+    if (obj.contains("title")) {
+        const QJsonValue v = obj.value("title");
+        if (v.isNull())
+            u.title = QString();
+        else if (v.isString())
+            u.title = v.toString();
+    }
+    if (obj.contains("updatedAt")) {
+        const QJsonValue v = obj.value("updatedAt");
+        if (v.isNull())
+            u.updatedAt = QString();
+        else if (v.isString())
+            u.updatedAt = v.toString();
+    }
+    if (obj.value("_meta").isObject())
+        u.meta = obj.value("_meta").toObject();
+    return u;
+}
+
 QJsonObject SessionUpdate::toJson() const
 {
     QJsonObject o{{"sessionUpdate", sessionUpdate}};
@@ -648,7 +685,11 @@ QJsonObject SessionUpdate::toJson() const
         for (auto it = usage.constBegin(); it != usage.constEnd(); ++it)
             o.insert(it.key(), it.value());
     } else if (sessionUpdate == QLatin1String(SessionUpdateKind::SessionInfoUpdate)) {
-        o.insert("title", title);
+        if (sessionInfo) {
+            const QJsonObject info = sessionInfo->toJson();
+            for (auto it = info.constBegin(); it != info.constEnd(); ++it)
+                o.insert(it.key(), it.value());
+        }
     }
     return o;
 }
@@ -678,7 +719,8 @@ SessionUpdate SessionUpdate::fromJson(const QJsonObject &obj)
         u.usage = obj;
         u.usage.remove(QStringLiteral("sessionUpdate"));
     }
-    u.title = obj.value("title").toString();
+    if (u.sessionUpdate == QLatin1String(SessionUpdateKind::SessionInfoUpdate))
+        u.sessionInfo = SessionInfoUpdate::fromJson(obj);
     return u;
 }
 
