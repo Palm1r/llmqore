@@ -1356,13 +1356,32 @@ TEST_F(AcpLoopbackTest, ElicitationUnadvertisedModeReturnsInvalidParams)
                 {"url", "https://example.com/auth"},
                 {"message", "Authorize"}}),
         Rpc::ErrorCode::InvalidParams);
+    EXPECT_EQ(
+        sendRequestExpectingRemoteError(
+            agent.session(),
+            Method::ElicitationCreate,
+            QJsonObject{{"sessionId", "sess-1"}, {"mode", "custom"}, {"message", "Unknown"}}),
+        Rpc::ErrorCode::InvalidParams);
+
+    provider.form = false;
+    provider.url = true;
+    EXPECT_EQ(
+        sendRequestExpectingRemoteError(
+            agent.session(),
+            Method::ElicitationCreate,
+            QJsonObject{
+                {"sessionId", "sess-1"},
+                {"mode", "form"},
+                {"message", "Not advertised"},
+                {"requestedSchema", QJsonObject{{"type", "object"}}}}),
+        Rpc::ErrorCode::InvalidParams);
     EXPECT_TRUE(provider.received.isEmpty());
 
     delete serverTransport;
     delete clientTransport;
 }
 
-TEST_F(AcpLoopbackTest, ElicitationUrlRequestPreservesNumericRequestId)
+TEST_F(AcpLoopbackTest, ElicitationUrlRequestReachesProvider)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
     FakeAgent agent(serverTransport);
@@ -1405,7 +1424,7 @@ TEST_F(AcpLoopbackTest, ElicitationUrlRequestPreservesNumericRequestId)
     delete clientTransport;
 }
 
-TEST_F(AcpLoopbackTest, ElicitationCompleteReachesProviderBeforeAccept)
+TEST_F(AcpLoopbackTest, ElicitationCompleteReachesProvider)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
     FakeAgent agent(serverTransport);

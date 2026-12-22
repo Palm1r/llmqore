@@ -112,9 +112,9 @@ classDiagram
   (same rule as `Rpc::Transport` today). For stdio, `AcpClient::shutdown()` stops the
   transport, which terminates the agent child process gracefully then `kill()`s.
 - **Providers** (`AcpPermissionProvider`, `AcpFileSystemProvider`,
-  `AcpTerminalProvider`, `AcpElicitationProvider`) — held by `AcpClient` as `QPointer`. Caller owns; they must
-  outlive the client. Absence of a provider ⇒ the matching capability is advertised
-  `false` or omitted in `initialize`.
+  `AcpTerminalProvider`, `AcpElicitationProvider`) — held by `AcpClient` as `QPointer`.
+  Caller owns; they must outlive the client. Absence of a provider ⇒ the matching
+  capability is advertised `false` or omitted in `initialize`.
 - **`TerminalManager`'s child processes** — owned by the manager, keyed by
   `terminalId`. Released on `terminal/release`, on session end, or on manager
   destruction (each `QProcess` is killed).

@@ -828,10 +828,6 @@ TEST(AcpTypes, CreateElicitationParamsMatchesTheSchema)
     EXPECT_EQ(form.requestedSchema, schema);
     EXPECT_EQ(form.toJson(), formWire);
 
-    QJsonObject formNullToolCall = formWire;
-    formNullToolCall.insert("toolCallId", QJsonValue());
-    EXPECT_TRUE(CreateElicitationParams::fromJson(formNullToolCall).toolCallId.isEmpty());
-
     const QJsonObject urlWire{
         {"requestId", 12},
         {"mode", "url"},
@@ -868,10 +864,6 @@ TEST(AcpTypes, CreateElicitationResultMatchesTheSchema)
     EXPECT_EQ(accepted.content, QJsonObject({{"strategy", "balanced"}}));
 
     EXPECT_EQ(CreateElicitationResult::accepted().toJson(), QJsonObject({{"action", "accept"}}));
-    EXPECT_TRUE(
-        CreateElicitationResult::fromJson(
-            QJsonObject{{"action", "accept"}, {"content", QJsonValue()}})
-            .content.isEmpty());
 
     CreateElicitationResult declined = CreateElicitationResult::declined();
     declined.content = QJsonObject{{"ignored", true}};

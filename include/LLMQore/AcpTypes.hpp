@@ -93,13 +93,13 @@ inline constexpr const char *Boolean = "boolean";
 
 namespace ElicitationMode {
 inline constexpr const char *Form = "form";
-inline constexpr const char *Url = "url";
+inline constexpr const char *Url  = "url";
 } // namespace ElicitationMode
 
 namespace ElicitationAction {
-inline constexpr const char *Accept = "accept";
+inline constexpr const char *Accept  = "accept";
 inline constexpr const char *Decline = "decline";
-inline constexpr const char *Cancel = "cancel";
+inline constexpr const char *Cancel  = "cancel";
 } // namespace ElicitationAction
 
 namespace ErrorCode {
@@ -130,7 +130,7 @@ inline constexpr const char *TerminalOutput      = "terminal/output";
 inline constexpr const char *TerminalWaitForExit = "terminal/wait_for_exit";
 inline constexpr const char *TerminalKill        = "terminal/kill";
 inline constexpr const char *TerminalRelease     = "terminal/release";
-inline constexpr const char *ElicitationCreate = "elicitation/create";
+inline constexpr const char *ElicitationCreate   = "elicitation/create";
 inline constexpr const char *ElicitationComplete = "elicitation/complete";
 } // namespace Method
 

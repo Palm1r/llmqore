@@ -72,8 +72,8 @@ Three design choices to note:
   patterns (MCP standardised the `notifications/progress` / `notifications/cancelled`
   method names) that an ACP agent simply never triggers.
 - **Permission has no capability flag.** `session/request_permission` is always handled;
-  with no `AcpPermissionProvider` the host answers `outcome: cancelled`. Only `fs.*` and
-  `terminal` are gated by provider presence in `initialize`.
+  with no `AcpPermissionProvider` the host answers `outcome: cancelled`. Only `fs.*`,
+  `terminal` and `elicitation.*` are gated by provider presence in `initialize`.
 - **A permission request updates the tool call.** The request's `toolCall` is a
   `ToolCallUpdate` and may carry only the `toolCallId`; codex-acp 2.11.0 sends
   `toolCallId`, `kind` and `status` for an MCP call it has already reported. It takes

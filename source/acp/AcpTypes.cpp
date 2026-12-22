@@ -878,7 +878,7 @@ QJsonObject CreateElicitationParams::toJson() const
         o.insert("sessionId", sessionId);
         if (!toolCallId.isEmpty())
             o.insert("toolCallId", toolCallId);
-    } else if (!requestId.isUndefined() && !requestId.isNull()) {
+    } else if (!requestId.isUndefined()) {
         o.insert("requestId", requestId);
     }
     if (mode == QLatin1String(ElicitationMode::Form)) {

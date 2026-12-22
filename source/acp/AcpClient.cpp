@@ -441,23 +441,15 @@ void AcpClient::installHandlers()
         []() { return true; },
         [this](const QJsonObject &params) -> QFuture<CreateElicitationResult> {
             const CreateElicitationParams p = CreateElicitationParams::fromJson(params);
-            const bool isForm = p.mode == QLatin1String(ElicitationMode::Form);
-            const bool isUrl = p.mode == QLatin1String(ElicitationMode::Url);
-            if (m_elicitationProvider.isNull() || (isForm && !m_elicitationProvider->supportsForm())
-                || (isUrl && !m_elicitationProvider->supportsUrl()) || (!isForm && !isUrl)) {
+            const bool isSupported = !m_elicitationProvider.isNull()
+                                     && ((p.mode == QLatin1String(ElicitationMode::Form)
+                                          && m_elicitationProvider->supportsForm())
+                                         || (p.mode == QLatin1String(ElicitationMode::Url)
+                                             && m_elicitationProvider->supportsUrl()));
+            if (!isSupported) {
                 return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
                     Rpc::ErrorCode::InvalidParams,
                     QStringLiteral("Elicitation mode '%1' is not supported").arg(p.mode)));
-            }
-            if (isForm && !params.value("requestedSchema").isObject()) {
-                return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
-                    Rpc::ErrorCode::InvalidParams,
-                    QStringLiteral("Form elicitation requires requestedSchema")));
-            }
-            if (isUrl && (p.elicitationId.isEmpty() || p.url.isEmpty())) {
-                return LLMQore::failedFuture<CreateElicitationResult>(Rpc::RemoteError(
-                    Rpc::ErrorCode::InvalidParams,
-                    QStringLiteral("URL elicitation requires elicitationId and url")));
             }
             return m_elicitationProvider->createElicitation(p);
         });
