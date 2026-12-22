@@ -28,6 +28,8 @@ ToolCall mergeToolCall(ToolCall base, const ToolCall &upd)
         base.toolCallId = upd.toolCallId;
     if (!upd.title.isEmpty())
         base.title = upd.title;
+    if (!upd.name.isEmpty())
+        base.name = upd.name;
     if (!upd.kind.isEmpty())
         base.kind = upd.kind;
     if (!upd.status.isEmpty())

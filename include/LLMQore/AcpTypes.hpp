@@ -485,6 +485,7 @@ struct LLMQORE_EXPORT ToolCall
 {
     QString toolCallId;
     QString title;
+    QString name;
     QString kind;
     QString status;
     QList<ToolCallContent> content;

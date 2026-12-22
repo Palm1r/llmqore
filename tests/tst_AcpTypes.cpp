@@ -412,6 +412,29 @@ TEST(AcpTypes, ToolCallRoundTripWithContentAndLocations)
     EXPECT_EQ(*back.locations.first().line, 42);
 }
 
+TEST(AcpTypes, ToolCallNameMatchesTheSchema)
+{
+    const QJsonObject withName{
+        {"toolCallId", "call_001"}, {"title", "Reading configuration file"}, {"name", "read_file"}};
+    const ToolCall named = ToolCall::fromJson(withName);
+    EXPECT_EQ(named.toolCallId, "call_001");
+    EXPECT_EQ(named.title, "Reading configuration file");
+    EXPECT_EQ(named.name, "read_file");
+    EXPECT_EQ(named.toJson(), withName);
+
+    const QJsonObject
+        withoutName{{"toolCallId", "call_001"}, {"title", "Reading configuration file"}};
+    const ToolCall omitted = ToolCall::fromJson(withoutName);
+    EXPECT_TRUE(omitted.name.isEmpty());
+    EXPECT_EQ(omitted.toJson(), withoutName);
+
+    const QJsonObject withNullName{
+        {"toolCallId", "call_001"}, {"title", "Reading configuration file"}, {"name", QJsonValue()}};
+    const ToolCall nullNamed = ToolCall::fromJson(withNullName);
+    EXPECT_TRUE(nullNamed.name.isEmpty());
+    EXPECT_EQ(nullNamed.toJson(), withoutName);
+}
+
 TEST(AcpTypes, SessionUpdateAgentMessageChunk)
 {
     SessionUpdate u;
@@ -538,6 +561,7 @@ TEST(AcpTypes, RequestPermissionParsesAToolCallNamedByIdAlone)
     EXPECT_EQ(p.sessionId, "sess_abc123def456");
     EXPECT_EQ(p.toolCall.toolCallId, "call_001");
     EXPECT_TRUE(p.toolCall.title.isEmpty());
+    EXPECT_TRUE(p.toolCall.name.isEmpty());
     EXPECT_TRUE(p.toolCall.kind.isEmpty());
     EXPECT_TRUE(p.toolCall.status.isEmpty());
     EXPECT_TRUE(p.toolCall.content.isEmpty());

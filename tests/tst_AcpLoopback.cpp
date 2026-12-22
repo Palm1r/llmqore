@@ -817,6 +817,7 @@ PermissionTurn runPermissionTurn(
                          {"sessionUpdate", "tool_call"},
                          {"toolCallId", "call_001"},
                          {"title", "Reading configuration file"},
+                         {"name", "read_file"},
                          {"kind", "read"},
                          {"status", "in_progress"},
                          {"rawInput", QJsonObject{{"path", "/work/config.json"}}},
@@ -899,6 +900,7 @@ TEST_F(AcpLoopbackTest, PermissionRequestNamingOnlyTheIdGetsTheReportedCall)
     EXPECT_EQ(turn.outcome, "selected");
     EXPECT_EQ(turn.askedAbout.toolCallId, "call_001");
     EXPECT_EQ(turn.askedAbout.title, "Reading configuration file");
+    EXPECT_EQ(turn.askedAbout.name, "read_file");
     EXPECT_EQ(turn.askedAbout.kind, "read");
     EXPECT_EQ(turn.askedAbout.status, "in_progress");
     EXPECT_EQ(turn.askedAbout.rawInput, (QJsonObject{{"path", "/work/config.json"}}));
@@ -909,13 +911,29 @@ TEST_F(AcpLoopbackTest, PermissionRequestNamingOnlyTheIdGetsTheReportedCall)
 TEST_F(AcpLoopbackTest, PermissionRequestFieldsReplaceTheReportedOnes)
 {
     const PermissionTurn turn = runPermissionTurn(
-        QJsonObject{{"toolCallId", "call_001"}, {"kind", "execute"}, {"status", "pending"}});
+        QJsonObject{
+            {"toolCallId", "call_001"},
+            {"name", "run_command"},
+            {"kind", "execute"},
+            {"status", "pending"}});
 
     EXPECT_EQ(turn.outcome, "selected");
+    EXPECT_EQ(turn.askedAbout.name, "run_command");
     EXPECT_EQ(turn.askedAbout.kind, "execute");
     EXPECT_EQ(turn.askedAbout.status, "pending");
     EXPECT_EQ(turn.askedAbout.title, "Reading configuration file");
     EXPECT_EQ(turn.askedAbout.rawInput, (QJsonObject{{"path", "/work/config.json"}}));
+}
+
+TEST_F(AcpLoopbackTest, PermissionRequestWithNullNameKeepsTheReportedName)
+{
+    const PermissionTurn turn = runPermissionTurn(
+        QJsonObject{{"toolCallId", "call_001"}, {"name", QJsonValue()}});
+
+    EXPECT_EQ(turn.outcome, "selected");
+    EXPECT_EQ(turn.askedAbout.name, "read_file");
+    ASSERT_EQ(turn.updates.size(), 2);
+    EXPECT_EQ(turn.updates.last().name, "read_file");
 }
 
 TEST_F(AcpLoopbackTest, PermissionRequestUpdatesTheStoredCall)
