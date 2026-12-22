@@ -110,9 +110,18 @@ public:
 signals:
     void initialized(const LLMQore::Acp::InitializeResult &info);
 
-    void userMessageChunk(const QString &sessionId, const LLMQore::Acp::ContentBlock &content);
-    void agentMessageChunk(const QString &sessionId, const LLMQore::Acp::ContentBlock &content);
-    void agentThoughtChunk(const QString &sessionId, const LLMQore::Acp::ContentBlock &content);
+    void userMessageChunk(
+        const QString &sessionId,
+        const LLMQore::Acp::ContentBlock &content,
+        const QString &messageId = {});
+    void agentMessageChunk(
+        const QString &sessionId,
+        const LLMQore::Acp::ContentBlock &content,
+        const QString &messageId = {});
+    void agentThoughtChunk(
+        const QString &sessionId,
+        const LLMQore::Acp::ContentBlock &content,
+        const QString &messageId = {});
     void toolCallStarted(const QString &sessionId, const LLMQore::Acp::ToolCall &toolCall);
     void toolCallUpdated(const QString &sessionId, const LLMQore::Acp::ToolCall &toolCall);
     void planUpdated(const QString &sessionId, const LLMQore::Acp::Plan &plan);

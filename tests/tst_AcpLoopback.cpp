@@ -595,6 +595,88 @@ TEST_F(AcpLoopbackTest, StreamingPromptDeliversChunksThenStopReason)
     delete clientTransport;
 }
 
+TEST_F(AcpLoopbackTest, MessageChunksDeliverMessageId)
+{
+    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
+    FakeAgent agent(serverTransport);
+    serverTransport->start();
+
+    agent.session()
+        ->setRequestHandler(QLatin1String(Method::Prompt), [&agent](const QJsonObject &params) {
+            const QString sid = params.value("sessionId").toString();
+            const auto sendChunk = [&](const QString &kind,
+                                       const QString &text,
+                                       const std::optional<QJsonValue> &messageId) {
+                QJsonObject update{
+                    {"sessionUpdate", kind},
+                    {"content", QJsonObject{{"type", "text"}, {"text", text}}},
+                };
+                if (messageId)
+                    update.insert("messageId", *messageId);
+                agent.session()->sendNotification(
+                    QLatin1String(Method::SessionUpdate),
+                    QJsonObject{{"sessionId", sid}, {"update", update}});
+            };
+            sendChunk("user_message_chunk", "question", QJsonValue("u-1"));
+            sendChunk("agent_thought_chunk", "step 1", QJsonValue("t-1"));
+            sendChunk("agent_message_chunk", "first ", QJsonValue("a-1"));
+            sendChunk("agent_message_chunk", "part", QJsonValue("a-1"));
+            sendChunk("agent_message_chunk", "second", QJsonValue("a-2"));
+            sendChunk("agent_message_chunk", "no-id", std::nullopt);
+            sendChunk("agent_message_chunk", "null-id", QJsonValue::Null);
+
+            PromptResult r;
+            r.stopReason = QString::fromLatin1(StopReason::EndTurn);
+            return resolvedJson(r.toJson());
+        });
+
+    AcpClient client(clientTransport);
+    waitForFuture(client.connectAndInitialize());
+    const NewSessionResult ns = waitForFuture(client.newSession(NewSessionParams{}));
+
+    QList<QPair<QString, QString>> userChunks;
+    QObject::connect(
+        &client,
+        &AcpClient::userMessageChunk,
+        [&](const QString &, const ContentBlock &c, const QString &messageId) {
+            userChunks.append({c.text, messageId});
+        });
+
+    QList<QPair<QString, QString>> thoughtChunks;
+    QObject::connect(
+        &client,
+        &AcpClient::agentThoughtChunk,
+        [&](const QString &, const ContentBlock &c, const QString &messageId) {
+            thoughtChunks.append({c.text, messageId});
+        });
+
+    QList<QPair<QString, QString>> agentChunks;
+    QObject::connect(
+        &client,
+        &AcpClient::agentMessageChunk,
+        [&](const QString &, const ContentBlock &c, const QString &messageId) {
+            agentChunks.append({c.text, messageId});
+        });
+
+    waitForFuture(client.prompt(ns.sessionId, {ContentBlock::makeText("hi")}));
+
+    ASSERT_EQ(userChunks.size(), 1);
+    EXPECT_EQ(userChunks.at(0), (QPair<QString, QString>{"question", "u-1"}));
+
+    ASSERT_EQ(thoughtChunks.size(), 1);
+    EXPECT_EQ(thoughtChunks.at(0), (QPair<QString, QString>{"step 1", "t-1"}));
+
+    ASSERT_EQ(agentChunks.size(), 5);
+    EXPECT_EQ(agentChunks.at(0), (QPair<QString, QString>{"first ", "a-1"}));
+    EXPECT_EQ(agentChunks.at(1), (QPair<QString, QString>{"part", "a-1"}));
+    EXPECT_EQ(agentChunks.at(2), (QPair<QString, QString>{"second", "a-2"}));
+    EXPECT_EQ(agentChunks.at(3), (QPair<QString, QString>{"no-id", ""}));
+    EXPECT_EQ(agentChunks.at(4), (QPair<QString, QString>{"null-id", ""}));
+
+    delete serverTransport;
+    delete clientTransport;
+}
+
 TEST_F(AcpLoopbackTest, CancelSendsNotificationAndTurnEndsCancelled)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();

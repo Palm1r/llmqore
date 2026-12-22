@@ -449,6 +449,51 @@ TEST(AcpTypes, SessionUpdateAgentMessageChunk)
     EXPECT_EQ(back.content->text, "partial answer");
 }
 
+TEST(AcpTypes, SessionUpdateMessageChunkMessageIdMatchesTheSchema)
+{
+    for (const char *kind : {
+             SessionUpdateKind::UserMessageChunk,
+             SessionUpdateKind::AgentMessageChunk,
+             SessionUpdateKind::AgentThoughtChunk,
+         }) {
+        const QJsonObject literal{
+            {"sessionUpdate", QString::fromLatin1(kind)},
+            {"content", QJsonObject{{"type", "text"}, {"text", "hello"}}},
+            {"messageId", "msg-1"},
+        };
+
+        const SessionUpdate parsed = SessionUpdate::fromJson(literal);
+        EXPECT_EQ(parsed.sessionUpdate, QLatin1String(kind));
+        ASSERT_TRUE(parsed.content.has_value());
+        EXPECT_EQ(parsed.content->text, "hello");
+        EXPECT_EQ(parsed.messageId, "msg-1");
+        EXPECT_EQ(parsed.toJson(), literal);
+    }
+
+    const QJsonObject omitted{
+        {"sessionUpdate", "agent_message_chunk"},
+        {"content", QJsonObject{{"type", "text"}, {"text", "legacy"}}},
+    };
+    const SessionUpdate fromOmitted = SessionUpdate::fromJson(omitted);
+    EXPECT_TRUE(fromOmitted.messageId.isEmpty());
+    EXPECT_EQ(fromOmitted.toJson(), omitted);
+
+    const QJsonObject nullId{
+        {"sessionUpdate", "agent_thought_chunk"},
+        {"content", QJsonObject{{"type", "text"}, {"text", "hmm"}}},
+        {"messageId", QJsonValue::Null},
+    };
+    const SessionUpdate fromNull = SessionUpdate::fromJson(nullId);
+    EXPECT_TRUE(fromNull.messageId.isEmpty());
+    EXPECT_FALSE(fromNull.toJson().contains("messageId"));
+
+    SessionUpdate nonChunk;
+    nonChunk.sessionUpdate = SessionUpdateKind::CurrentModeUpdate;
+    nonChunk.currentModeId = "plan";
+    nonChunk.messageId = "ignored";
+    EXPECT_FALSE(nonChunk.toJson().contains("messageId"));
+}
+
 TEST(AcpTypes, SessionUpdateToolCallAndPlan)
 {
     SessionUpdate tc;

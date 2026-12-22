@@ -625,6 +625,8 @@ QJsonObject SessionUpdate::toJson() const
         || sessionUpdate == QLatin1String(SessionUpdateKind::AgentThoughtChunk)) {
         if (content)
             o.insert("content", content->toJson());
+        if (!messageId.isEmpty())
+            o.insert("messageId", messageId);
     } else if (
         sessionUpdate == QLatin1String(SessionUpdateKind::ToolCall)
         || sessionUpdate == QLatin1String(SessionUpdateKind::ToolCallUpdate)) {
@@ -657,6 +659,7 @@ SessionUpdate SessionUpdate::fromJson(const QJsonObject &obj)
     u.sessionUpdate = obj.value("sessionUpdate").toString();
     if (obj.contains("content") && obj.value("content").isObject())
         u.content = ContentBlock::fromJson(obj.value("content").toObject());
+    u.messageId = obj.value("messageId").toString();
     if (obj.contains("toolCall") && obj.value("toolCall").isObject())
         u.toolCall = ToolCall::fromJson(obj.value("toolCall").toObject());
     else if (u.sessionUpdate == QLatin1String(SessionUpdateKind::ToolCall)

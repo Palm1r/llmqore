@@ -543,6 +543,7 @@ struct LLMQORE_EXPORT SessionUpdate
 {
     QString sessionUpdate;
     std::optional<ContentBlock> content;
+    QString messageId;
     std::optional<Acp::ToolCall> toolCall;
     std::optional<Acp::Plan> plan;
     QList<AvailableCommand> availableCommands;
