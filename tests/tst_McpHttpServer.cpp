@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -29,6 +30,7 @@
 #include <LLMQore/McpServer.hpp>
 
 #include "FakeHttpTransport.hpp"
+#include "ScriptedUpstream.hpp"
 
 #include "TestHelpers.hpp"
 
@@ -37,6 +39,7 @@ using namespace LLMQore::Mcp;
 
 using LLMQoreTest::FakeHttpStream;
 using LLMQoreTest::FakeHttpTransport;
+using LLMQoreTest::ScriptedUpstream;
 
 namespace {
 
@@ -111,6 +114,35 @@ void fireListenRetry(const QObject &transport)
     if (timer && timer->isActive())
         timer->start(0);
     spin();
+}
+
+HttpTransportConfig localEndpointConfig()
+{
+    HttpTransportConfig config;
+    config.endpoint = QUrl("http://mcp.local/mcp");
+    return config;
+}
+
+void watchSignals(
+    const Rpc::Transport &transport,
+    const QObject *context,
+    const std::function<void(const QString &)> &onSignal)
+{
+    const auto report = [onSignal](const char *name) { return [=]() { onSignal(name); }; };
+    const auto reportWithId = [onSignal](const char *name) {
+        return [=](const QJsonObject &message) {
+            onSignal(QString("%1 %2").arg(name, Rpc::idToString(message.value("id"))));
+        };
+    };
+    QObject::connect(&transport, &Rpc::Transport::errorOccurred, context, report("errorOccurred"));
+    QObject::connect(
+        &transport, &Rpc::Transport::requestRejected, context, [onSignal](const QString &id) {
+            onSignal("requestRejected " + id);
+        });
+    QObject::connect(&transport, &Rpc::Transport::sendFailed, context, reportWithId("sendFailed"));
+    QObject::connect(
+        &transport, &Rpc::Transport::messageReceived, context, reportWithId("messageReceived"));
+    QObject::connect(&transport, &Rpc::Transport::closed, context, report("closed"));
 }
 
 class QtWarningCapture
@@ -780,6 +812,198 @@ TEST_F(McpHttpServerTest, LatestSpecDropsTheSessionWhenTheServerAnswers404)
     EXPECT_EQ(reinitialize.payload().value("id").toInt(), 3);
     EXPECT_FALSE(reinitialize.request.hasRawHeader("Mcp-Session-Id"))
         << "after a 404 the client must start a new session without the old id";
+}
+
+TEST_F(McpHttpServerTest, LatestSpecReportsOnlyRequestsRefusedWithTheirSession)
+{
+    struct Row
+    {
+        const char *name;
+        QByteArray body;
+        QJsonObject message = jsonRpcRequest(7, "tools/call");
+        int status = 404;
+        bool inSession = true;
+        QByteArray sessionInTheAnswer = {};
+    };
+    struct Group
+    {
+        QStringList signalsInOrder;
+        bool openAfterwards;
+        QList<Row> rows;
+    };
+
+    const QByteArray error = R"("error":{"code":-32001,"message":"gone"})";
+    const auto withId = [](const QByteArray &id, const QByteArray &rest) {
+        return QByteArray(R"({"jsonrpc":"2.0","id":)" + id + "," + rest + "}");
+    };
+    const auto withCode = [&withId](const QByteArray &code) {
+        return withId("null", R"("error":{"code":)" + code + R"(,"message":"gone"})");
+    };
+    const QByteArray elaborate = R"(
+        { "\u006asonrpc" : "2.0" , "id" : null , "error" : { "message" : "g\u006Fne \"\\\n)"
+                                 "\xC3\xA9"
+                                 R"(" , "code" : -32001 ,
+        "data" : [ { } , [ ] , [ -0.5e+2 , 0 , true , false , { "code" : null } ] , "" ] } }
+    )";
+    const QJsonObject request = jsonRpcRequest(7, "tools/call");
+    const QJsonObject notification{{"jsonrpc", "2.0"}, {"method", "notifications/progress"}};
+
+    const QList<Group> groups{
+        {{"errorOccurred", "requestRejected 7", "sendFailed 7", "closed"},
+         false,
+         {{"empty body", ""}}},
+        {{"errorOccurred", "requestRejected 7", "messageReceived 7", "closed"},
+         false,
+         {{"null id", withId("null", error)},
+          {"no id", R"({"jsonrpc":"2.0",)" + error + "}"},
+          {"spread out, with escapes and data", elaborate},
+          {"whole code written as 1.0", withCode("1.0")}}},
+        {{"errorOccurred", "closed"},
+         false,
+         {{"notification", "", notification},
+          {"reply to the server", "", jsonRpcResult(7, "done")}}},
+        {{"errorOccurred", "sendFailed 7"},
+         true,
+         {{"never had a session", "", request, 404, false},
+          {"status 400", "", request, 400},
+          {"status 503", "", request, 503}}},
+        {{"errorOccurred", "sendFailed 7", "closed"},
+         false,
+         {{"session only in the answer", "", request, 404, false, "late"},
+          {"own id with a result", withId("7", R"("result":{})")},
+          {"error is a string", withId("null", R"("error":"gone")")},
+          {"error is null", withId("null", R"("error":null)")},
+          {"cut off before the last brace", withId("null", error).chopped(1)},
+          {"inside an array", "[" + withId("null", error) + "]"},
+          {"plain text", "session not found\n"},
+          {"html", "<html></html>"},
+          {"one space", " "}}},
+        {{"errorOccurred", "messageReceived 7", "closed"},
+         false,
+         {{"own id, may have run", withId("7", error)},
+          {"own id, unknown method", withId("7", R"("error":{"code":-32601,"message":"x"})")},
+          {"another id", withId("8", error)},
+          {"id server-error", withId(R"("server-error")", error)},
+          {"empty id", withId(R"("")", error)},
+          {"next to a result", withId("null", R"("result":{},)" + error)},
+          {"next to a null result", withId("null", R"("result":null,)" + error)},
+          {"next to a method", withId("null", R"("method":"x",)" + error)},
+          {"empty error", withId("null", R"("error":{})")},
+          {"no code", withId("null", R"("error":{"message":"gone"})")},
+          {"no message", withId("null", R"("error":{"code":-32001})")},
+          {"code is a string", withCode(R"("-32001")")},
+          {"code 1.5", withCode("1.5")},
+          {"fraction that a double rounds to 1", withCode("1.0000000000000001")},
+          {"digits missing after the point", withCode("1.")},
+          {"invalid escape", withId("null", QByteArray(error).replace("gone", R"(g\one)"))},
+          {"line break in a string", withId("null", QByteArray(error).replace("gone", "go\nne"))},
+          {"own id, then a null id", withId("7", R"("id":null,)" + error)},
+          {"escaped own id, then a null id",
+           R"({"jsonrpc":"2.0","\u0069d":7,"id":null,)" + error + "}"},
+          {"two codes", withId("null", R"("error":{"code":1.5,"code":1,"message":"gone"})")},
+          {"no jsonrpc", R"({"id":null,)" + error + "}"}}},
+    };
+
+    for (const Group &group : groups) {
+        for (const Row &row : group.rows) {
+            SCOPED_TRACE(row.name);
+            QStringList seen;
+            FakeHttpTransport http;
+            McpStreamableHttpTransport transport(localEndpointConfig(), &http);
+            if (row.inSession)
+                ASSERT_TRUE(openSession(transport, http));
+            else
+                transport.start();
+            watchSignals(transport, &transport, [&seen](const QString &signal) { seen << signal; });
+
+            transport.send(row.message);
+            http.respondToLastStream(row.status, row.body, sessionHeaders(row.sessionInTheAnswer));
+            spin();
+
+            EXPECT_EQ(seen.join(", ").toStdString(), group.signalsInOrder.join(", ").toStdString());
+            EXPECT_EQ(transport.isOpen(), group.openAfterwards);
+        }
+    }
+}
+
+TEST_F(McpHttpServerTest, LatestSpecDoesNotReportARequestThatLeftBeforeItsSessionBegan)
+{
+    ScriptedUpstream http;
+    McpStreamableHttpTransport transport(localEndpointConfig(), &http);
+    transport.start();
+    QSignalSpy rejected(&transport, &Rpc::Transport::requestRejected);
+    QSignalSpy failed(&transport, &Rpc::Transport::sendFailed);
+    transport.send(jsonRpcRequest(1, "tools/call"));
+    http.onToolCall = [&http]() { http.callStream(0)->sendHeaders(200, sessionHeaders("late")); };
+
+    transport.send(jsonRpcRequest(2, "tools/call"));
+    ASSERT_EQ(transport.sessionId().toStdString(), "late");
+    ASSERT_TRUE(http.call(1).header("Mcp-Session-Id").isEmpty());
+    http.refuseCall(1);
+
+    EXPECT_EQ(failed.size(), 1);
+    EXPECT_EQ(rejected.size(), 0);
+}
+
+TEST_F(McpHttpServerTest, LatestSpecSurvivesAHandlerThatDeletesItOnA404)
+{
+    const QStringList signalsOfA404{"errorOccurred", "requestRejected 7", "sendFailed 7", "closed"};
+    for (const QString &deadly : signalsOfA404) {
+        SCOPED_TRACE(deadly.toStdString());
+        bool deleted = false;
+        QStringList before;
+        QStringList after;
+        QObject context;
+        FakeHttpTransport http;
+        QPointer<McpStreamableHttpTransport> transport
+            = new McpStreamableHttpTransport(localEndpointConfig(), &http);
+        ASSERT_TRUE(openSession(*transport, http));
+        watchSignals(*transport, &context, [&](const QString &signal) {
+            (deleted ? after : before) << signal;
+            if (signal == deadly && !std::exchange(deleted, true))
+                delete transport.data();
+        });
+
+        transport->send(jsonRpcRequest(7, "tools/call"));
+        http.respondToLastStream(404, {});
+        spin();
+
+        ASSERT_TRUE(deleted);
+        EXPECT_EQ(before.last(), deadly);
+        EXPECT_TRUE(after.isEmpty() || after == QStringList{"closed"})
+            << after.join(", ").toStdString();
+    }
+}
+
+TEST_F(McpHttpServerTest, LatestSpecKeepsASessionAHandlerStartsOnA404)
+{
+    const QStringList signalsBeforeTheEnd{"errorOccurred", "requestRejected 7", "sendFailed 7"};
+    for (const QString &trigger : signalsBeforeTheEnd) {
+        SCOPED_TRACE(trigger.toStdString());
+        QStringList seen;
+        FakeHttpTransport http;
+        McpStreamableHttpTransport transport(localEndpointConfig(), &http);
+        ASSERT_TRUE(openSession(transport, http));
+        watchSignals(transport, &transport, [&](const QString &signal) {
+            const bool first = !seen.contains(trigger);
+            seen << signal;
+            if (signal != trigger || !first)
+                return;
+            transport.stop();
+            transport.start();
+            transport.send(jsonRpcRequest(8, "initialize"));
+            http.respondToLastStream(200, compact(initializeReply(8)), sessionHeaders("sess-43"));
+        });
+
+        transport.send(jsonRpcRequest(7, "tools/call"));
+        http.respondToLastStream(404, {});
+        spin();
+
+        EXPECT_TRUE(transport.isOpen());
+        EXPECT_EQ(transport.sessionId().toStdString(), "sess-43");
+        EXPECT_EQ(seen.count("sendFailed 7"), 1) << "the old request still failed";
+        EXPECT_EQ(seen.contains("requestRejected 7"), trigger != "errorOccurred");
+    }
 }
 
 TEST_F(McpHttpServerTest, LatestSpecStartsWithoutASessionAfterStop)
@@ -3104,6 +3328,62 @@ TEST_F(McpHttpServerTest, ClientStopEndsTheSessionOnAnLlmqoreServer)
     server.stop();
     delete clientTransport;
     delete serverTransport;
+}
+
+TEST_F(McpHttpServerTest, LatestSpecKeepsItsOwnHttpClientUntilTheReplyHasReturned)
+{
+    const QStringList signalsOfA404{"errorOccurred", "requestRejected", "sendFailed", "closed"};
+    for (const QString &deadly : signalsOfA404) {
+        SCOPED_TRACE(deadly.toStdString());
+        HttpServerConfig serverConfig = loopbackServerConfig();
+        std::unique_ptr<McpHttpServerTransport> serverTransport;
+        std::unique_ptr<McpServer> server;
+        const auto replaceServer = [&]() {
+            server.reset();
+            serverTransport = std::make_unique<McpHttpServerTransport>(serverConfig);
+            server = std::make_unique<McpServer>(
+                serverTransport.get(), McpServerConfig{{"http-restart-server", "0.0.1"}});
+            server->start();
+            serverConfig.port = serverTransport->serverPort();
+            return serverTransport->isOpen();
+        };
+        ASSERT_TRUE(replaceServer());
+
+        HttpTransportConfig clientConfig;
+        clientConfig.endpoint = QUrl(QString("http://127.0.0.1:%1/mcp").arg(serverConfig.port));
+        QPointer<McpStreamableHttpTransport> transport = new McpStreamableHttpTransport(
+            clientConfig);
+        const QPointer<HttpClient> http = transport->findChild<HttpClient *>();
+        ASSERT_TRUE(http);
+        McpClient client(transport);
+        QSignalSpy announced(server->session(), &Rpc::JsonRpcSession::notificationReceived);
+        ASSERT_TRUE(endsWithOneResult(client.connectAndInitialize()));
+        ASSERT_TRUE(waitForSignal(announced, 1));
+        ASSERT_TRUE(replaceServer());
+
+        bool deleted = false;
+        bool httpOutlivedTheTransport = false;
+        QStringList after;
+        QObject context;
+        watchSignals(*transport, &context, [&](const QString &signal) {
+            if (deleted)
+                after << signal;
+            if (!signal.startsWith(deadly) || std::exchange(deleted, true))
+                return;
+            delete transport.data();
+            httpOutlivedTheTransport = !http.isNull();
+        });
+        const QFuture<LLMQore::ToolResult> call = client.callTool("echo", {});
+        for (int i = 0; i < 100 && (http || !call.isFinished()); ++i)
+            pumpEventLoop(std::chrono::milliseconds(20));
+
+        ASSERT_TRUE(deleted);
+        EXPECT_TRUE(httpOutlivedTheTransport) << "Qt forbids deleting a reply inside finished";
+        EXPECT_FALSE(http);
+        EXPECT_TRUE(call.isFinished());
+        EXPECT_TRUE(after.isEmpty() || after == QStringList{"closed"})
+            << after.join(", ").toStdString();
+    }
 }
 
 TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)

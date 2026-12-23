@@ -44,10 +44,11 @@ A request whose `MCP-Protocol-Version` is not a revision LLMQore knows is answer
 
 ## Your own `Rpc::Transport`
 
-`Rpc::Transport` has two new members:
+`Rpc::Transport` has three new members:
 
 - `sendFailed(message, reason)` — emit it when a request you were handed can never be answered (the connection refused it, the HTTP request failed). `JsonRpcSession` fails that request at once instead of waiting for its timeout.
 - `virtual void abandon(const QString &requestId)` — the session calls it when it stops waiting for a request, after a cancel or a timeout. The default does nothing. Override it if each request holds a resource of its own, such as a connection, and release that resource without emitting `sendFailed`.
+- `requestRejected(requestId)`, added after 0.9.0 — optional. Read [its contract](acp/architecture/transport-and-session.md#what-is-generic) before you emit it, because a tool call may be sent again on this signal.
 
 ## Reading MCP resources
 
@@ -132,3 +133,13 @@ The protected surface was rebuilt around a shared request pipeline. A subclass n
 ## Providers and threads
 
 A provider handed to `McpClient` or `McpServer` must live on its thread; Debug builds now assert this. See [Thread contract](threading.md).
+
+## Changes after 0.9.0
+
+These need no change to build. Behaviour you may notice:
+
+- `McpToolBinder::serverInitFailed` and `ToolsManager::mcpServerInitFailed` are no longer emitted for a server that is removed, or whose client is destroyed, during its handshake. If you count the servers that are still starting, count such a removal yourself. `serverInitialized` does not follow either when a slot on `toolsSynced` removes the server or closes its connection.
+- With automatic reconnect, a `tools/call` that a restarted Streamable HTTP server refused is [sent once more](mcp/architecture/classes.md#retry-after-a-stale-session) instead of failing.
+- With automatic reconnect, a tool call that is in flight ends with an error result when the connection closes or the client is destroyed, and with its own answer when the server is removed. In 0.9.0 its future was cancelled without a result on Qt 6 and never finished on Qt 5.
+- When a client cancels a `tools/call`, `McpServer` cancels the future the tool returned. A tool must therefore not return the same future for several calls. If the cancellation comes first, the tool does not run.
+- A `notifications/cancelled` must name the request ID in its original JSON type: `"1"` no longer cancels request `1`.

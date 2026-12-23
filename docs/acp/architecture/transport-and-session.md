@@ -15,10 +15,16 @@ and an ACP agent simply never triggers.
 
 [`Rpc::Transport`](../../../include/LLMQore/RpcTransport.hpp) is fully
 protocol-agnostic: `start/stop/isOpen/send(QJsonObject)` plus `messageReceived`,
-`errorOccurred`, `sendFailed`, `closed`. `sendFailed(message, reason)` is for a transport
-that learns a request it sent will never be answered -- an HTTP POST that failed or came
-back without the response; `JsonRpcSession` fails that request at once with a
-`TransportError` instead of leaving it to its timer.
+`errorOccurred`, `sendFailed`, `requestRejected`, `closed`. `sendFailed(message, reason)`
+is for a transport that learns a request it sent will never be answered -- an HTTP POST
+that failed or came back without the response; `JsonRpcSession` fails that request at once
+with a `TransportError` instead of leaving it to its timer. `requestRejected(requestId)` is
+optional. It says that the peer turned a request away without running it, because the
+session it was sent in is gone. A transport emits it after `send()` has returned and before
+the `sendFailed` or the error reply for that request, and then closes. It has to be certain,
+because the MCP tool binder
+[sends a tool call again](../../mcp/architecture/classes.md#retry-after-a-stale-session) on
+this signal. In the library only `McpStreamableHttpTransport` emits it.
 [`Rpc::StdioClientTransport`](../../../source/rpc/RpcStdioClientTransport.cpp)
 launches a child process, frames stdout with
 [`Rpc::LineFramer`](../../../include/LLMQore/RpcLineFramer.hpp), writes

@@ -52,26 +52,20 @@ signals:
     void serverDisconnected(const QString &name);
 
 private:
-    struct Binding
-    {
-        QString name;
-        QList<QPointer<McpRemoteTool>> tools;
-        bool owned = false;
-        bool autoReconnect = false;
-        bool reconnectPending = false;
-        int backoffMs = 0;
-    };
+    struct Binding;
 
     void attach(McpClient *client, const QString &name, bool owned, bool autoReconnect);
-    void initializeClient(McpClient *client);
-    void resyncClient(McpClient *client);
-    void applyTools(McpClient *client, const QList<ToolInfo> &tools);
-    void clearTools(Binding &binding);
-    void scheduleReconnect(McpClient *client);
+    void onDisconnected(Binding *binding);
+    void initializeClient(Binding *binding);
+    void resyncClient(Binding *binding);
+    bool applyTools(Binding *binding, const QList<ToolInfo> &tools);
+    void retryWaitingCalls(const Binding *binding);
+    void scheduleReconnect(Binding *binding);
+    void release(const Binding *binding, const QString &reason);
 
     QPointer<LLMQore::ToolRegistry> m_registry;
     Implementation m_clientInfo = {"LLMQore", QStringLiteral(LLMQORE_VERSION_STRING)};
-    QHash<McpClient *, Binding> m_bindings;
+    QHash<McpClient *, Binding *> m_bindings;
     bool m_stopping = false;
 };
 

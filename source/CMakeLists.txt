@@ -84,6 +84,7 @@ target_sources(LLMQore PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcLineFramer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcNdJsonCodec.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcTransport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/rpc/IncomingRequest.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/JsonRpcSession.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcStdioClientTransport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcPipeTransport.cpp
@@ -113,6 +114,8 @@ target_sources(LLMQore PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpStreamableHttpTransport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpProvisioning.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpToolBinder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpToolCallRecovery.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpToolCallRecovery.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/McpHttpServerTransport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/BaseResourceProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/mcp/BasePromptProvider.cpp

@@ -6,7 +6,7 @@ classDiagram
         <<abstract>>
         // transport lifecycle + message I/O
         // start() stop() isOpen() send(QJsonObject)
-        // messageReceived() sendFailed() closed() errorOccurred()
+        // messageReceived() sendFailed() requestRejected() closed() errorOccurred()
     }
 
     class StdioClientTransport {

@@ -4,10 +4,13 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <optional>
 #include <type_traits>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPromise>
@@ -449,6 +452,29 @@ TEST_F(JsonRpcSessionTest, HandshakePreservesTimeoutError)
     EXPECT_FALSE(peer.isInitialized());
 }
 
+TYPED_TEST(ProtocolPeerTest, AGatedRequestReportsTheIdItWasSentWith)
+{
+    const auto timeout = std::chrono::seconds(5);
+    const QJsonObject params{{"name", "echo"}};
+    TypeParam client(&this->transport);
+    const auto init = client.connectAndInitialize();
+
+    auto early = client.peer()->requestWithId(QStringLiteral("tools/call"), params, timeout);
+    EXPECT_TRUE(early.requestId.isEmpty());
+    ASSERT_TRUE(early.future.isFinished());
+    EXPECT_THROW(early.future.waitForFinished(), Rpc::ProtocolError);
+    EXPECT_EQ(this->transport.sent.size(), 1) << "only initialize may go out before the handshake";
+
+    this->answerInitialize(this->proposedVersion());
+    ASSERT_TRUE(endsWithOneResult(init));
+    const auto request = client.peer()->requestWithId(QStringLiteral("tools/call"), params, timeout);
+    const QJsonObject sent = this->transport.sent.last();
+    EXPECT_EQ(sent.value("method").toString().toStdString(), "tools/call");
+    EXPECT_FALSE(request.requestId.isEmpty());
+    EXPECT_EQ(sent.value("id"), QJsonValue(request.requestId));
+    EXPECT_EQ(sent.value("params").toObject(), params) << "no _meta may be added";
+}
+
 TEST_F(JsonRpcSessionTest, ATimedOutRequestIsCancelledAndAbandoned)
 {
     RecordingTransport transport;
@@ -661,6 +687,157 @@ TEST_F(JsonRpcSessionTest, AnIncomingRequestIsReportedAsCancelledToItsHandler)
     pumpEventLoop(std::chrono::milliseconds(50));
 
     EXPECT_FALSE(failureOf(call.future).isEmpty());
+}
+
+TEST_F(JsonRpcSessionTest, CancellingOneRequestLeavesASharedHandlerFutureAlone)
+{
+    SessionPair pair;
+    QStringList answeredIds;
+    QObject::connect(
+        pair.localTransport,
+        &Rpc::Transport::messageReceived,
+        pair.localTransport,
+        [&answeredIds](const QJsonObject &message) {
+            answeredIds << message.value("id").toString();
+        });
+    QPromise<QJsonValue> work;
+    work.start();
+    const QFuture<QJsonValue> shared = work.future();
+    int handled = 0;
+    pair.remote->setRequestHandler(QStringLiteral("shared"), [&](const QJsonObject &) {
+        ++handled;
+        return shared;
+    });
+    const auto first = pair.local->sendCancellableRequest(QStringLiteral("shared"));
+    const auto second = pair.local->sendCancellableRequest(QStringLiteral("shared"));
+    ASSERT_TRUE(waitUntil([&]() { return handled == 2; }));
+
+    pair.local->cancelRequest(first.requestId);
+    ASSERT_TRUE(waitUntil([&]() { return pair.remote->isRequestCancelled(first.requestId); }));
+    EXPECT_FALSE(shared.isCanceled()) << "the other request still waits for this future";
+
+    work.addResult(QJsonValue(QStringLiteral("done")));
+    work.finish();
+    ASSERT_TRUE(endsWithOneResult(second.future));
+    EXPECT_EQ(second.future.result().toString().toStdString(), "done");
+    ASSERT_TRUE(waitUntil([&]() { return !pair.remote->isRequestCancelled(first.requestId); }));
+    EXPECT_EQ(answeredIds, QStringList{second.requestId});
+}
+
+TEST_F(JsonRpcSessionTest, ANotificationHandlerMayReplaceItsSession)
+{
+    bool replaced = false;
+    QStringList reportedByTheNewSession;
+    const auto [near, far] = Rpc::PipeTransport::createPair();
+    const std::unique_ptr<Rpc::PipeTransport> transport(near);
+    const std::unique_ptr<Rpc::PipeTransport> peer(far);
+    std::optional<Rpc::JsonRpcSession> session(std::in_place, transport.get());
+    const auto replaceInPlace = [&]() {
+        session.emplace(transport.get());
+        QObject::connect(
+            &*session,
+            &Rpc::JsonRpcSession::notificationReceived,
+            &*session,
+            [&](const QString &method) { reportedByTheNewSession << method; });
+        replaced = true;
+    };
+    session->setNotificationHandler(
+        QStringLiteral("replace"), [&replaceInPlace](const QJsonObject &) { replaceInPlace(); });
+    transport->start();
+    peer->start();
+
+    peer->send({{"jsonrpc", "2.0"}, {"method", "replace"}});
+    ASSERT_TRUE(waitUntil([&]() { return replaced; }));
+    peer->send({{"jsonrpc", "2.0"}, {"method", "next"}});
+    ASSERT_TRUE(waitUntil([&]() { return !reportedByTheNewSession.isEmpty(); }));
+    EXPECT_EQ(reportedByTheNewSession, QStringList{"next"});
+}
+
+TEST_F(JsonRpcSessionTest, ARequestCancelledBeforeItsMethodIsLookedUpGetsNoError)
+{
+    bool cancelledMeanwhile = false;
+    SessionPair pair;
+    QStringList answeredIds;
+    QObject::connect(
+        pair.localTransport,
+        &Rpc::Transport::messageReceived,
+        pair.localTransport,
+        [&answeredIds](const QJsonObject &message) {
+            answeredIds << message.value("id").toString();
+        });
+    QObject::connect(
+        pair.remote,
+        &Rpc::JsonRpcSession::incomingRequest,
+        pair.remote,
+        [&](const QString &method) {
+            if (method == QLatin1String("unknown"))
+                cancelledMeanwhile = waitUntil([&]() { return pair.remote->isRequestCancelled("7"); });
+        });
+
+    pair.localTransport->send({{"jsonrpc", "2.0"}, {"id", "7"}, {"method", "unknown"}});
+    pair.localTransport->send(
+        {{"jsonrpc", "2.0"},
+         {"method", Rpc::Method::Cancelled},
+         {"params", QJsonObject{{"requestId", "7"}}}});
+    ASSERT_TRUE(waitUntil([&]() { return cancelledMeanwhile; }));
+
+    pair.localTransport->send({{"jsonrpc", "2.0"}, {"id", "last"}, {"method", "also unknown"}});
+    ASSERT_TRUE(waitUntil([&]() { return answeredIds.contains("last"); }));
+    EXPECT_EQ(answeredIds, QStringList{"last"});
+}
+
+TEST_F(JsonRpcSessionTest, OnlyACancellationWithTheIdOfARequestSuppressesItsReply)
+{
+    struct Row
+    {
+        const char *name;
+        QJsonValue id;
+        QJsonValue cancelledId;
+        bool answered;
+    };
+    const QList<Row> rows{
+        {"same number", 1, 1, false},
+        {"same text", "1", "1", false},
+        {"empty text", "", "", false},
+        {"text for a number", 1, "1", true},
+        {"number for a text", "1", 1, true},
+        {"null for an empty text", "", QJsonValue::Null, true},
+    };
+    for (const Row &row : rows) {
+        SCOPED_TRACE(row.name);
+        SessionPair pair;
+        QJsonArray answeredIds;
+        QObject::connect(
+            pair.localTransport,
+            &Rpc::Transport::messageReceived,
+            pair.localTransport,
+            [&answeredIds](const QJsonObject &message) { answeredIds << message.value("id"); });
+        QSignalSpy notified(pair.remote, &Rpc::JsonRpcSession::notificationReceived);
+        QPromise<QJsonValue> work;
+        work.start();
+        const QFuture<QJsonValue> running = work.future();
+        pair.remote->setRequestHandler(QStringLiteral("slow"), [&running](const QJsonObject &) {
+            return running;
+        });
+
+        pair.localTransport->send({{"jsonrpc", "2.0"}, {"id", row.id}, {"method", "slow"}});
+        pair.localTransport->send(
+            {{"jsonrpc", "2.0"},
+             {"method", Rpc::Method::Cancelled},
+             {"params", QJsonObject{{"requestId", row.cancelledId}}}});
+        ASSERT_TRUE(waitForSignal(notified, 1));
+        EXPECT_FALSE(running.isCanceled());
+
+        work.addResult(QJsonValue(QStringLiteral("done")));
+        work.finish();
+        const QJsonValue last = QStringLiteral("last");
+        pair.localTransport->send({{"jsonrpc", "2.0"}, {"id", last}, {"method", "unknown"}});
+        ASSERT_TRUE(waitUntil([&]() { return answeredIds.contains(last); }));
+        const QJsonArray expected = row.answered ? QJsonArray{row.id, last} : QJsonArray{last};
+        EXPECT_EQ(
+            QJsonDocument(answeredIds).toJson().toStdString(),
+            QJsonDocument(expected).toJson().toStdString());
+    }
 }
 
 TEST_F(JsonRpcSessionTest, AnUnparseableMessageIsAnsweredWithInvalidRequest)

@@ -24,6 +24,8 @@
 
 #include "core/ThreadAffinity.hpp"
 
+#include "rpc/IncomingRequest.hpp"
+
 namespace LLMQore::Mcp {
 
 namespace {
@@ -255,10 +257,15 @@ void McpServer::installHandlers()
     m_peer->session()->setRequestHandler(
         QLatin1String(Method::ToolsCall),
         [this](const QJsonObject &params) -> QFuture<QJsonValue> {
+            const auto request = Rpc::IncomingRequest::beingHandledBy(*m_peer->session());
             const QString name = params.value("name").toString();
             const QJsonObject args = params.value("arguments").toObject();
 
             emit toolCallReceived(name);
+            if (request->isCancelled()) {
+                return LLMQore::failedFuture<QJsonValue>(
+                    Rpc::CancelledError(QStringLiteral("Cancelled by peer")));
+            }
 
             LLMQore::BaseTool *tool = findTool(name);
             if (!tool) {
@@ -266,7 +273,9 @@ void McpServer::installHandlers()
                     Rpc::ErrorCode::InvalidParams, QString("Tool not found: %1").arg(name)));
             }
 
-            return LLMQore::compat(tool->executeAsync(args))
+            QFuture<LLMQore::ToolResult> running = tool->executeAsync(args);
+            request->whenCancelled([running]() mutable { running.cancel(); });
+            return LLMQore::compat(running)
                 .then(this, [](const LLMQore::ToolResult &result) {
                     return QJsonValue(result.toJson());
                 })

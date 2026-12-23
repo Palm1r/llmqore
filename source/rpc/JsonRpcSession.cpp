@@ -10,7 +10,51 @@
 #include <QJsonDocument>
 #include <QTimer>
 
+#include <utility>
+
+#include "IncomingRequest.hpp"
+
 namespace LLMQore::Rpc {
+
+struct JsonRpcSession::IncomingRequests
+{
+    QHash<QJsonValue, std::shared_ptr<IncomingRequest>> byId;
+    std::shared_ptr<IncomingRequest> beingHandled;
+    QHash<QString, quint64> notifications;
+
+    void forget(const QJsonValue &id, const std::shared_ptr<IncomingRequest> &request)
+    {
+        const auto it = byId.constFind(id);
+        if (it != byId.cend() && it.value() == request)
+            byId.erase(it);
+    }
+};
+
+std::shared_ptr<IncomingRequest> IncomingRequest::beingHandledBy(const JsonRpcSession &session)
+{
+    const std::shared_ptr<IncomingRequest> &request = session.m_incoming->beingHandled;
+    return request ? request : std::make_shared<IncomingRequest>();
+}
+
+quint64 IncomingNotifications::countOf(const JsonRpcSession &session, const QString &method)
+{
+    return session.m_incoming->notifications.value(method);
+}
+
+void IncomingRequest::cancel()
+{
+    m_cancelled = true;
+    if (const std::function<void()> reaction = std::exchange(m_reaction, nullptr))
+        reaction();
+}
+
+void IncomingRequest::whenCancelled(std::function<void()> reaction)
+{
+    if (m_cancelled)
+        reaction();
+    else
+        m_reaction = std::move(reaction);
+}
 
 MessageKind classify(const QJsonObject &message)
 {
@@ -93,6 +137,7 @@ QJsonObject withProgressToken(const QJsonObject &params, const QString &progress
 JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
     : QObject(parent)
     , m_transport(transport)
+    , m_incoming(std::make_unique<IncomingRequests>())
 {
     if (m_transport) {
         connect(
@@ -106,14 +151,14 @@ JsonRpcSession::JsonRpcSession(Transport *transport, QObject *parent)
 
     setNotificationHandler(
         QLatin1String(Method::Cancelled), [this](const QJsonObject &params) {
-            const QString id = idToString(params.value("requestId"));
+            const QJsonValue requestId = params.value("requestId");
+            if (const auto incoming = m_incoming->byId.value(requestId))
+                incoming->cancel();
+
+            const QString id = idToString(requestId);
             if (id.isEmpty())
                 return;
             const QString reason = params.value("reason").toString();
-
-            auto incoming = m_incoming.find(id);
-            if (incoming != m_incoming.end())
-                incoming.value() = IncomingState::Cancelled;
 
             auto it = m_pending.find(id);
             if (it != m_pending.end()) {
@@ -345,7 +390,11 @@ void JsonRpcSession::sendProgress(
 
 bool JsonRpcSession::isRequestCancelled(const QString &requestId) const
 {
-    return m_incoming.value(requestId) == IncomingState::Cancelled;
+    for (auto it = m_incoming->byId.cbegin(); it != m_incoming->byId.cend(); ++it) {
+        if (it.value()->isCancelled() && idToString(it.key()) == requestId)
+            return true;
+    }
+    return false;
 }
 
 void JsonRpcSession::abortPending(const QString &reason)
@@ -403,39 +452,46 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
     QPointer<JsonRpcSession> guard(this);
     const auto generation = m_connectionGeneration;
     const QJsonValue idValue = message.value("id");
-    const QString idStr = idToString(idValue);
+    const auto request = std::make_shared<IncomingRequest>();
 
     const QString method = message.value("method").toString();
     const QJsonObject params = message.value("params").toObject();
 
     const QJsonObject meta = params.value("_meta").toObject();
     m_currentProgressToken = idToString(meta.value("progressToken"));
-    if (!idStr.isEmpty())
-        m_incoming.insert(idStr, IncomingState::Active);
+    m_incoming->byId.insert(idValue, request);
 
     qCDebug(llmRpcLog).noquote() << QString("<-- request method=%1").arg(method);
     emit incomingRequest(method);
     if (!guard || generation != m_connectionGeneration)
         return;
 
+    const auto refuse = [this, &idValue, &request](const ErrorAnswer &answer) {
+        m_currentProgressToken.clear();
+        m_incoming->forget(idValue, request);
+        if (!request->isCancelled())
+            sendError(idValue, answer.code, answer.message, answer.data);
+    };
+
     auto it = m_requestHandlers.find(method);
     if (it == m_requestHandlers.end()) {
-        m_currentProgressToken.clear();
-        m_incoming.remove(idStr);
-        sendError(idValue, Rpc::ErrorCode::MethodNotFound, QString("Method not found: %1").arg(method));
+        refuse({Rpc::ErrorCode::MethodNotFound, QString("Method not found: %1").arg(method), {}});
         return;
     }
 
+    const auto outer = std::exchange(m_incoming->beingHandled, request);
+    const auto handled = [this, &guard, &outer]() {
+        if (guard)
+            m_incoming->beingHandled = outer;
+    };
     QFuture<QJsonValue> future;
     try {
         future = (*it)(params);
+        handled();
     } catch (...) {
-        if (!guard || generation != m_connectionGeneration)
-            return;
-        m_currentProgressToken.clear();
-        m_incoming.remove(idStr);
-        const ErrorAnswer answer = errorAnswerFor(std::current_exception());
-        sendError(idValue, answer.code, answer.message, answer.data);
+        handled();
+        if (guard && generation == m_connectionGeneration)
+            refuse(errorAnswerFor(std::current_exception()));
         return;
     }
 
@@ -448,12 +504,13 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
         watcher,
         &QFutureWatcher<QJsonValue>::finished,
         this,
-        [guard, watcher, idValue, idStr, generation]() {
+        [guard, watcher, idValue, request, generation]() {
             watcher->deleteLater();
             if (!guard || generation != guard->m_connectionGeneration)
                 return;
 
-            if (guard->m_incoming.take(idStr) == IncomingState::Cancelled)
+            guard->m_incoming->forget(idValue, request);
+            if (request->isCancelled())
                 return;
 
             try {
@@ -513,8 +570,10 @@ void JsonRpcSession::dispatchNotification(const QJsonObject &message)
 
     qCDebug(llmRpcLog).noquote() << QString("<-- notify method=%1").arg(method);
 
+    const QPointer<JsonRpcSession> alive(this);
     auto it = m_notifyHandlers.find(method);
     if (it != m_notifyHandlers.end()) {
+        ++m_incoming->notifications[method];
         try {
             (*it)(params);
         } catch (const std::exception &e) {
@@ -522,7 +581,8 @@ void JsonRpcSession::dispatchNotification(const QJsonObject &message)
                 << QString("Notification handler for %1 threw: %2").arg(method, e.what());
         }
     }
-    emit notificationReceived(method, params);
+    if (alive)
+        emit notificationReceived(method, params);
 }
 
 void JsonRpcSession::sendResponse(const QJsonValue &id, const QJsonValue &result)
@@ -582,7 +642,7 @@ void JsonRpcSession::onSendFailed(const QJsonObject &message, const QString &rea
 
 quint64 JsonRpcSession::resetConnection()
 {
-    m_incoming.clear();
+    m_incoming->byId.clear();
     m_currentProgressToken.clear();
     return ++m_connectionGeneration;
 }

@@ -13,7 +13,7 @@ MCP servers in the ecosystem come in two flavours: stdio (child processes) and H
   - stdio upstream → stdio client
   - SSE / Streamable-HTTP upstream → stdio client
 - **Live re-sync** — when an upstream signals `notifications/tools/list_changed`, the bridge refreshes its tool list automatically.
-- **Auto-reconnect** — if an upstream drops, its tools are removed and the bridge retries with exponential backoff (1s → 30s); tools are re-registered once it comes back.
+- **Auto-reconnect** — if an upstream drops, its tools are removed and the bridge retries with exponential backoff (1s → 30s); tools are re-registered once it comes back. A tool call that a restarted HTTP upstream refused is then sent once more.
 
 ```
 ┌─────────────────┐   HTTP / stdio    ┌───────────────┐  stdio / HTTP / SSE   ┌──────────────┐
@@ -287,7 +287,7 @@ Tools from all upstream servers appear as a flat list in either mode. Tool names
 
 - **Parallel init** — upstreams connect concurrently. The serving endpoint (HTTP or stdio) starts once *all* upstreams have either initialized or failed.
 - **Failure tolerance** — if an upstream fails to initialize, its tools are skipped and the bridge continues with the rest. Check logs for `[name] init failed: ...`.
-- **Auto-reconnect** — on `McpClient::disconnected` the upstream's tools are de-registered and `connectAndInitialize` + `tools/list` are retried with exponential backoff (1s → 30s). On success the tools are registered again.
+- **Auto-reconnect** — on `McpClient::disconnected` the upstream's tools are de-registered and `connectAndInitialize` + `tools/list` are retried with exponential backoff (1s → 30s). On success the tools are registered again. A `tools/call` that a restarted Streamable HTTP upstream refused waits for this and is sent once more, within its original 30 seconds. It is not sent again if the client cancels it, the upstream no longer has the tool, or the upstream reports a changed tool list in the meantime. See [Retry after a stale session](mcp/architecture/classes.md#retry-after-a-stale-session).
 - **Graceful shutdown** — on `Ctrl+C` (SIGINT) the bridge stops the serving transport, cancels pending reconnects, and sends MCP `shutdown` to each upstream (which terminates stdio child processes).
 - **Tool changes** — each upstream's `notifications/tools/list_changed` triggers a re-sync: old tools are removed, the fresh list is fetched and re-registered.
 - **Logs on stderr** — in stdio mode stdout is reserved for MCP frames; all bridge logs (`llmqore.mcp`, qInfo/qWarning) go to stderr.

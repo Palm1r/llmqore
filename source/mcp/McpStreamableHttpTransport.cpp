@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Petr Mironychev
 // SPDX-License-Identifier: MIT
 
+#include <LLMQore/JsonRpcSession.hpp>
 #include <LLMQore/McpHttpTransport.hpp>
 
 #include <algorithm>
@@ -10,11 +11,14 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
 #include <QNetworkRequest>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 
 #include <LLMQore/HttpResponse.hpp>
@@ -47,6 +51,73 @@ QJsonObject jsonRpcErrorIn(const QByteArray &body)
     return reply.value("error").isObject() ? reply : QJsonObject{};
 }
 
+constexpr const char *kJsonGrammar =
+    R"re((?(DEFINE))re"
+    R"re((?<ws>[ \t\r\n]*+))re"
+    R"re((?<string>"(?:[^"\\\x00-\x1F]++|\\["\\/bfnrt]|\\u[0-9A-Fa-f]{4})*+"))re"
+    R"re((?<number>-?(?:0|[1-9][0-9]*+)(?:\.[0-9]++)?(?:[eE][+-]?[0-9]++)?))re"
+    R"re((?<value>(?&string)|(?&number)|(?&object)|(?&array)|true|false|null))re"
+    R"re((?<element>(?&ws)(?&value)(?&ws)))re"
+    R"re((?<member>(?&ws)(?&string)(?&ws):(?&element)))re"
+    R"re((?<object>\{(?:(?&member)(?:,(?&member))*+|(?&ws))\}))re"
+    R"re((?<array>\[(?:(?&element)(?:,(?&element))*+|(?&ws))\])))re";
+
+QHash<QString, QString> membersOfStrictJson(const QString &json)
+{
+    static const QString grammar = QString::fromLatin1(kJsonGrammar);
+    static const QRegularExpression object(
+        grammar + QLatin1String(R"re(\A(?&ws)(?&object)(?&ws)\z)re"));
+    static const QRegularExpression member(
+        grammar
+        + QLatin1String(
+            R"re(\G(?&ws)[{,](?&ws)(?<name>(?&string))(?&ws):(?&ws)(?<content>(?&value)))re"));
+    if (!object.match(json).hasMatch())
+        return {};
+    QHash<QString, QString> contents;
+    auto members = member.globalMatch(json);
+    while (members.hasNext()) {
+        const QRegularExpressionMatch next = members.next();
+        const QByteArray quotedName = next.captured("name").toLatin1();
+        const QString name
+            = QJsonDocument::fromJson('[' + quotedName + ']').array().first().toString();
+        if (contents.contains(name))
+            return {};
+        contents.insert(name, next.captured("content"));
+    }
+    return contents;
+}
+
+bool isWholeNumber(const QString &json)
+{
+    static const QRegularExpression number(
+        QLatin1String(R"re(\A-?(?<whole>[0-9]++)(?:\.(?<fraction>[0-9]++))?)re"
+                      R"re((?:[eE](?<exponent>[+-]?[0-9]++))?\z)re"));
+    const QRegularExpressionMatch match = number.match(json);
+    if (!match.hasMatch())
+        return false;
+    const QString whole = match.captured("whole");
+    const QString digits = whole + match.captured("fraction");
+    qsizetype significant = digits.size();
+    while (significant > 0 && digits.at(significant - 1) == QLatin1Char('0'))
+        --significant;
+    return significant == 0
+           || match.captured("exponent").toDouble() >= double(significant - whole.size());
+}
+
+bool refusesWithoutReading(const QByteArray &body)
+{
+    if (body.isEmpty())
+        return true;
+    const QJsonObject reply = QJsonDocument::fromJson(body).object();
+    const QHash<QString, QString> members = membersOfStrictJson(QString::fromLatin1(body));
+    const QHash<QString, QString> error = membersOfStrictJson(members.value("error"));
+    return reply.value("jsonrpc").toString() == QLatin1String("2.0")
+           && members.value("id", "null") == QLatin1String("null")
+           && !members.contains("method") && !members.contains("result")
+           && reply.value("error").toObject().value("message").isString()
+           && isWholeNumber(error.value("code"));
+}
+
 bool isTransientRefusal(int statusCode)
 {
     return statusCode == 408 || statusCode == 409 || statusCode == 425 || statusCode == 429
@@ -66,6 +137,7 @@ struct McpStreamableHttpTransport::Impl
         bool answered = false;
         bool done = false;
         bool resuming = false;
+        bool carriedSession = false;
         QByteArray cursor;
         std::optional<int> retryMs;
         int backoffMs = kInitialBackoffMs;
@@ -75,7 +147,36 @@ struct McpStreamableHttpTransport::Impl
     McpStreamableHttpTransport *q = nullptr;
     HttpTransportConfig config;
     QPointer<LLMQore::HttpTransport> http;
+    QPointer<LLMQore::HttpTransport> ownHttp;
 
+    struct StreamCallbacks
+    {
+        int running = 0;
+        QPointer<QObject> orphanedHttp;
+    };
+    std::shared_ptr<StreamCallbacks> callbacks = std::make_shared<StreamCallbacks>();
+
+    template<typename Callback>
+    auto tracked(Callback callback) const
+    {
+        return [callbacks = callbacks, callback = std::move(callback)](const auto &...args) {
+            const std::shared_ptr<StreamCallbacks> state = callbacks;
+            ++state->running;
+            callback(args...);
+            if (--state->running == 0 && state->orphanedHttp)
+                state->orphanedHttp->deleteLater();
+        };
+    }
+
+    void keepOwnHttpUntilCallbacksReturn()
+    {
+        if (callbacks->running == 0 || !ownHttp)
+            return;
+        ownHttp->setParent(nullptr);
+        callbacks->orphanedHttp = ownHttp.data();
+    }
+
+    quint64 sessionEpoch = 0;
     bool open = false;
     QString sessionId;
     QString protocolVersion;
@@ -127,6 +228,7 @@ struct McpStreamableHttpTransport::Impl
 
         auto exchange = std::make_shared<Exchange>();
         exchange->message = message;
+        exchange->carriedSession = req.hasRawHeader("Mcp-Session-Id");
         exchanges.append(exchange);
         attach(exchange, stream);
     }
@@ -135,20 +237,20 @@ struct McpStreamableHttpTransport::Impl
     {
         exchange->stream = stream;
         QObject::connect(
-            stream, &HttpStreamHandle::headersReceived, q, [this, exchange]() {
+            stream, &HttpStreamHandle::headersReceived, q, tracked([this, exchange]() {
                 onHeaders(*exchange);
-            });
+            }));
         QObject::connect(
-            stream, &HttpStreamHandle::chunkReceived, q, [this, exchange](const QByteArray &chunk) {
-                onChunk(exchange, chunk);
-            });
+            stream, &HttpStreamHandle::chunkReceived, q,
+            tracked([this, exchange](const QByteArray &chunk) { onChunk(exchange, chunk); }));
         QObject::connect(
-            stream, &HttpStreamHandle::finished, q, [this, exchange]() { onFinished(exchange); });
+            stream, &HttpStreamHandle::finished, q,
+            tracked([this, exchange]() { onFinished(exchange); }));
         QObject::connect(
             stream,
             &HttpStreamHandle::errorOccurred,
             q,
-            [this, exchange](const HttpTransportError &e) {
+            tracked([this, exchange](const HttpTransportError &e) {
                 if (canResume(*exchange)) {
                     qCDebug(llmMcpLog).noquote()
                         << QString("Response stream dropped, resuming: %1").arg(e.message());
@@ -157,7 +259,7 @@ struct McpStreamableHttpTransport::Impl
                 }
                 release(exchange);
                 fail(*exchange, QString("HTTP error: %1").arg(e.message()));
-            });
+            }));
         QObject::connect(stream, &QObject::destroyed, q, [this, exchange]() {
             release(exchange);
             fail(*exchange, QStringLiteral("HTTP stream destroyed before the reply ended"));
@@ -220,25 +322,42 @@ struct McpStreamableHttpTransport::Impl
         release(exchange);
 
         if (!response.isSuccess()) {
-            const QString reason = QString("HTTP error %1").arg(response.statusCode);
-            qCWarning(llmMcpLog).noquote() << reason;
-            emit q->errorOccurred(reason);
-            if (isJsonRpcRequest(exchange->message))
-                failRequest(exchange->message, reason, response.body);
-            if (response.statusCode == 404 && !sessionId.isEmpty()) {
-                sessionId.clear();
-                q->stop();
-            }
+            reportRefusal(exchange);
             return;
         }
 
+        const QPointer<McpStreamableHttpTransport> alive(q);
         if (!isEventStream(response))
             deliverBody(*exchange);
-        if (isJsonRpcRequest(exchange->message) && !exchange->answered) {
+        if (alive && isJsonRpcRequest(exchange->message) && !exchange->answered) {
             emit q->sendFailed(
                 exchange->message,
                 QString("HTTP %1 reply carried no response to the request")
                     .arg(response.statusCode));
+        }
+    }
+
+    void reportRefusal(std::shared_ptr<Exchange> exchange)
+    {
+        const QPointer<McpStreamableHttpTransport> alive(q);
+        const HttpResponse &response = exchange->response;
+        const QJsonObject &message = exchange->message;
+        const QString reason = QString("HTTP error %1").arg(response.statusCode);
+        const quint64 epoch = sessionEpoch;
+        const bool endsSession = response.statusCode == 404 && !sessionId.isEmpty();
+        const bool rejected = response.statusCode == 404 && exchange->carriedSession
+                              && !exchange->resuming && isJsonRpcRequest(message)
+                              && refusesWithoutReading(response.body);
+
+        qCWarning(llmMcpLog).noquote() << reason;
+        emit q->errorOccurred(reason);
+        if (alive && rejected && epoch == sessionEpoch)
+            emit q->requestRejected(Rpc::idToString(message.value("id")));
+        if (alive && isJsonRpcRequest(message))
+            failRequest(message, reason, response.body);
+        if (alive && endsSession && epoch == sessionEpoch) {
+            sessionId.clear();
+            q->stop();
         }
     }
 
@@ -411,18 +530,19 @@ struct McpStreamableHttpTransport::Impl
 
         HttpStreamHandle *stream = listenStream;
         QObject::connect(
-            stream, &HttpStreamHandle::headersReceived, q, [this]() { onListenHeaders(); });
+            stream, &HttpStreamHandle::headersReceived, q, tracked([this]() { onListenHeaders(); }));
         QObject::connect(
-            stream, &HttpStreamHandle::chunkReceived, q, [this](const QByteArray &chunk) {
+            stream, &HttpStreamHandle::chunkReceived, q, tracked([this](const QByteArray &chunk) {
                 onListenChunk(chunk);
-            });
-        QObject::connect(stream, &HttpStreamHandle::finished, q, [this]() { onListenEnded(); });
+            }));
         QObject::connect(
-            stream, &HttpStreamHandle::errorOccurred, q, [this](const HttpTransportError &e) {
+            stream, &HttpStreamHandle::finished, q, tracked([this]() { onListenEnded(); }));
+        QObject::connect(
+            stream, &HttpStreamHandle::errorOccurred, q, tracked([this](const HttpTransportError &e) {
                 qCDebug(llmMcpLog).noquote()
                     << QString("Server message stream dropped: %1").arg(e.message());
                 onListenEnded();
-            });
+            }));
         QObject::connect(stream, &QObject::destroyed, q, [this]() { onListenEnded(); });
     }
 
@@ -475,7 +595,8 @@ struct McpStreamableHttpTransport::Impl
             listenHeard = true;
         lastEventId = listenEvents.lastEventId();
         listenBacklog += events;
-        while (!listenBacklog.isEmpty()) {
+        const QPointer<McpStreamableHttpTransport> alive(q);
+        while (alive && !listenBacklog.isEmpty()) {
             const SSEEvent event = listenBacklog.takeFirst();
             if (event.type != QLatin1String("message"))
                 continue;
@@ -607,6 +728,7 @@ struct McpStreamableHttpTransport::Impl
 
     void startNewSession()
     {
+        ++sessionEpoch;
         for (const std::shared_ptr<Exchange> &exchange : abandonExchanges()) {
             if (isJsonRpcRequest(exchange->message) && !exchange->answered) {
                 emit q->sendFailed(
@@ -630,6 +752,8 @@ McpStreamableHttpTransport::McpStreamableHttpTransport(
     m_impl->config.spec = McpHttpSpec::V2025_03_26;
     warnAboutProtocolHeaders(m_impl->config.headers);
     m_impl->http = resolveHttpTransport(transport, this, m_impl->config.requestTimeoutMs);
+    if (!transport)
+        m_impl->ownHttp = m_impl->http;
     m_impl->listenRetryTimer = new QTimer(this);
     m_impl->listenRetryTimer->setObjectName(QStringLiteral("listenRetryTimer"));
     m_impl->listenRetryTimer->setSingleShot(true);
@@ -644,6 +768,7 @@ McpStreamableHttpTransport::McpStreamableHttpTransport(
 McpStreamableHttpTransport::~McpStreamableHttpTransport()
 {
     stop();
+    m_impl->keepOwnHttpUntilCallbacksReturn();
 }
 
 void McpStreamableHttpTransport::start()
@@ -663,6 +788,7 @@ void McpStreamableHttpTransport::stop()
         return;
 
     m_impl->open = false;
+    ++m_impl->sessionEpoch;
     m_impl->deleteSession();
     m_impl->sessionId.clear();
     m_impl->protocolVersion.clear();

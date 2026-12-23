@@ -1,6 +1,6 @@
 # Async chain model
 
-No `QFutureWatcher + QPromise + deleteLater` by hand in the MCP layer. Only these patterns:
+No `QFutureWatcher + QPromise + deleteLater` by hand in the MCP layer, apart from the two exceptions under [Rules for new code](#rules-for-new-code). Only these patterns:
 
 ```mermaid
 flowchart LR
@@ -95,7 +95,8 @@ still returns the local result.
 
 ## Rules for new code
 
-- **Always pass `this` as context** to `.then(ctx, lambda)` and `.onFailed(ctx, lambda)` — Qt context-aware disconnection.
-- **Never manually `new QFutureWatcher`** — use `.then()` chain instead.
+- **Always pass `this` as context** to `.then(ctx, lambda)` and `.onFailed(ctx, lambda)` — Qt context-aware disconnection. `McpToolBinder` passes the server's binding instead, so that the work ends when the server is removed.
+- **The step before `.unwrap()` needs a context that outlives the chain** — on Qt 5, the future of a step whose context is deleted never finishes, and the watcher behind `.unwrap()` stays in memory. This is why `McpToolBinder` passes itself, not the binding, for the step from the handshake to the tool list.
+- **Never manually `new QFutureWatcher`** — use `.then()` chain instead. There are two exceptions. `McpServer` collects several futures into one result (pattern 4). `McpToolCallRecovery` has to notice when the caller cancels a future, which `.then()` does not report.
 - **`e.raise()` to re-propagate** — `std::make_exception_ptr(e)` silently slices.
 - **Long-running state across suspensions** — `std::shared_ptr` on heap, captured by value. Only justified for complex flows like `TryEachState`.

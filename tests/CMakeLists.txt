@@ -44,13 +44,16 @@ add_executable(LLMQoreUnitTests
     tst_AcpAgentConfig.cpp
     tst_AcpAgentRegistry.cpp
     tst_McpHttpServer.cpp
+    tst_McpStaleSessionRetry.cpp
     tst_ToolResult.cpp
     tst_HttpClient.cpp
     tst_HttpRequestParser.cpp
     tst_TokenUsage.cpp
+    ControlledTool.hpp
     FakeHttpTransport.hpp
     JsonRoundTrip.hpp
     LoopbackHarness.hpp
+    ScriptedUpstream.hpp
     tst_ClientLifecycle.cpp
     tst_ClientTransport.cpp
     tst_RequestHeaders.cpp

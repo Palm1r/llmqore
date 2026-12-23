@@ -88,5 +88,6 @@ sequenceDiagram
 ## Invariants
 
 - Provider client never learns the tool came from MCP — `McpRemoteTool *` occupies the same `BaseTool *` slot.
+- With automatic reconnect, the binder registers a subclass of `McpRemoteTool` that sends `tools/call` through `McpToolCallRecovery` instead of `McpClient::callTool()`. The messages are the same, and the call can be [repeated after a stale session](classes.md#retry-after-a-stale-session).
 - Second HTTP request is a new streaming call from `buildContinuationPayload`. Up to 10 continuations per prompt.
 - Server-side `BaseTool` sees the same `QFuture<ToolResult>` contract as a local tool.

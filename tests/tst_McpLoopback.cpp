@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFutureWatcher>
@@ -31,6 +33,7 @@
 #include <LLMQore/StaticResourceProvider.hpp>
 #include "clients/claude/ClaudeMessage.hpp"
 #include "clients/openai/OpenAIMessage.hpp"
+#include "ControlledTool.hpp"
 #include "LoopbackHarness.hpp"
 #include "TestHelpers.hpp"
 #include <LLMQore/ToolRegistry.hpp>
@@ -38,6 +41,8 @@
 
 using namespace LLMQore;
 using namespace LLMQore::Mcp;
+using LLMQoreTest::ControlledTool;
+using LLMQoreTest::RawPeer;
 
 namespace {
 
@@ -1851,4 +1856,163 @@ TEST_F(McpLoopbackTest, AFailedPageFailsTheWholeListing)
     }
     EXPECT_EQ(toolNames(pair.client->cachedTools()), QStringList({"cached"}))
         << "a listing that fails part-way leaves the cached tools as they were";
+}
+
+TEST_F(McpLoopbackTest, CancellingACallCancelsTheFutureOfItsTool)
+{
+    ToolRegistry registry;
+    auto *tool = new ControlledTool("slow");
+    registry.addTool(tool);
+    bool cancelledBeforeTheSignal = false;
+    RawPeer peer(&registry);
+    Rpc::JsonRpcSession *session = peer.server->session();
+    QObject::connect(
+        session, &Rpc::JsonRpcSession::notificationReceived, session, [&](const QString &method) {
+            if (method == QLatin1String(Rpc::Method::Cancelled))
+                cancelledBeforeTheSignal = tool->isRunCancelled();
+        });
+    peer.callTool("7", "slow");
+    ASSERT_TRUE(waitUntil([&]() { return tool->executions() == 1; }));
+
+    peer.cancel("7");
+    ASSERT_TRUE(waitUntil([&]() { return session->isRequestCancelled("7"); }));
+    EXPECT_TRUE(cancelledBeforeTheSignal);
+
+    tool->endRunWith("late");
+    ASSERT_TRUE(waitUntil([&]() { return !session->isRequestCancelled("7"); }));
+    EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
+}
+
+TEST_F(McpLoopbackTest, ACallCancelledWhileItIsObservedDoesNotRun)
+{
+    enum class Observer { IncomingRequest, ToolCallReceived, TheToolItself, AToolThatThenFails };
+    for (const QString &id : {QString("7"), QString("")}) {
+        for (const Observer observer :
+             {Observer::IncomingRequest,
+              Observer::ToolCallReceived,
+              Observer::TheToolItself,
+              Observer::AToolThatThenFails}) {
+            SCOPED_TRACE(id.toStdString());
+            SCOPED_TRACE(static_cast<int>(observer));
+            bool cancelledMeanwhile = false;
+            ToolRegistry registry;
+            RawPeer peer(&registry);
+            Rpc::JsonRpcSession *session = peer.server->session();
+            const auto runUntilCancelled = [&cancelledMeanwhile, session, id]() {
+                cancelledMeanwhile = waitUntil([&]() { return session->isRequestCancelled(id); });
+            };
+            auto *tool = new ControlledTool("slow", [observer, runUntilCancelled]() {
+                runUntilCancelled();
+                if (observer == Observer::AToolThatThenFails)
+                    throw std::runtime_error("unavailable");
+            });
+            registry.addTool(tool);
+            if (observer == Observer::IncomingRequest) {
+                QObject::connect(
+                    session,
+                    &Rpc::JsonRpcSession::incomingRequest,
+                    session,
+                    [runUntilCancelled](const QString &method) {
+                        if (method == QLatin1String(Method::ToolsCall))
+                            runUntilCancelled();
+                    });
+            } else if (observer == Observer::ToolCallReceived) {
+                QObject::connect(
+                    peer.server, &McpServer::toolCallReceived, peer.server, runUntilCancelled);
+            }
+
+            peer.callTool(id, "slow");
+            peer.cancel(id);
+            ASSERT_TRUE(waitUntil([&]() { return cancelledMeanwhile; }));
+
+            const bool started
+                = observer == Observer::TheToolItself || observer == Observer::AToolThatThenFails;
+            EXPECT_EQ(tool->executions(), started ? 1 : 0);
+            if (observer == Observer::TheToolItself) {
+                EXPECT_TRUE(waitUntil([&]() { return tool->isRunCancelled(); }));
+                tool->endRunWith("late");
+            }
+            ASSERT_TRUE(waitUntil([&]() { return !session->isRequestCancelled(id); }));
+            EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
+        }
+    }
+}
+
+TEST_F(McpLoopbackTest, NumericAndTextIdsAreDifferentRequests)
+{
+    const QJsonValue number = 1;
+    const QJsonValue text = "1";
+    for (const bool cancelNumber : {true, false}) {
+        SCOPED_TRACE(cancelNumber);
+        const QJsonValue cancelledId = cancelNumber ? number : text;
+        const QJsonValue keptId = cancelNumber ? text : number;
+        ToolRegistry registry;
+        auto *cancelled = new ControlledTool("cancelled");
+        auto *kept = new ControlledTool("kept");
+        registry.addTool(cancelled);
+        registry.addTool(kept);
+        RawPeer peer(&registry);
+        Rpc::JsonRpcSession *session = peer.server->session();
+
+        peer.callTool(cancelledId, "cancelled");
+        peer.callTool(keptId, "kept");
+        ASSERT_TRUE(waitUntil([&]() { return kept->executions() == 1; }));
+        peer.cancel(cancelledId);
+        ASSERT_TRUE(waitUntil([&]() { return session->isRequestCancelled("1"); }));
+        EXPECT_TRUE(cancelled->isRunCancelled());
+        EXPECT_FALSE(kept->isRunCancelled());
+
+        cancelled->endRunWith("late");
+        ASSERT_TRUE(waitUntil([&]() { return !session->isRequestCancelled("1"); }));
+        kept->endRunWith("done");
+        ASSERT_TRUE(waitUntil([&]() { return !peer.replies.isEmpty(); }));
+        const QList<QJsonObject> replies = peer.repliesUpToAPing();
+        ASSERT_EQ(replies.size(), 1);
+        EXPECT_EQ(replies.first().value("id"), keptId);
+        EXPECT_TRUE(replies.first().contains("result"));
+    }
+
+    for (const bool pendingNumber : {true, false}) {
+        SCOPED_TRACE(pendingNumber);
+        const QJsonValue pendingId = pendingNumber ? number : text;
+        const QJsonValue otherId = pendingNumber ? text : number;
+        ToolRegistry registry;
+        auto *tool = new ControlledTool("slow");
+        registry.addTool(tool);
+        RawPeer peer(&registry);
+
+        peer.callTool(pendingId, "slow");
+        peer.cancel(otherId);
+        EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
+        ASSERT_EQ(tool->executions(), 1);
+        EXPECT_FALSE(tool->isRunCancelled());
+
+        tool->endRunWith("done");
+        ASSERT_TRUE(waitUntil([&]() { return !peer.replies.isEmpty(); }));
+        EXPECT_EQ(peer.replies.first().value("id"), pendingId);
+        EXPECT_TRUE(peer.replies.first().contains("result"));
+    }
+}
+
+TEST_F(McpLoopbackTest, ARequestWithAnEmptyIdCanBeCancelled)
+{
+    ToolRegistry registry;
+    auto *tool = new ControlledTool("slow");
+    registry.addTool(tool);
+    RawPeer peer(&registry);
+
+    peer.callTool("", "slow");
+    peer.cancel(QJsonValue::Undefined);
+    peer.cancel(QJsonValue::Null);
+    EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
+    ASSERT_EQ(tool->executions(), 1);
+    EXPECT_FALSE(tool->isRunCancelled());
+
+    peer.cancel("");
+    EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
+    EXPECT_TRUE(tool->isRunCancelled());
+
+    tool->endRunWith("late");
+    ASSERT_TRUE(waitUntil([&]() { return !peer.server->session()->isRequestCancelled(QString()); }));
+    EXPECT_TRUE(peer.repliesUpToAPing().isEmpty());
 }

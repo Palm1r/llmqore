@@ -49,6 +49,24 @@ inline void pumpEventLoop(std::chrono::milliseconds duration)
     loop.exec();
 }
 
+template<typename Condition>
+bool waitUntil(const Condition &isReached, std::chrono::milliseconds timeout = kDefaultWaitTimeout)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!isReached() && timer.elapsed() < timeout.count())
+        pumpEventLoop(std::chrono::milliseconds{5});
+    return isReached();
+}
+
+template<typename T>
+bool endsWithOneResult(
+    const QFuture<T> &future, std::chrono::milliseconds timeout = kDefaultWaitTimeout)
+{
+    return waitUntil([&future]() { return future.isFinished(); }, timeout) && !future.isCanceled()
+           && future.resultCount() == 1;
+}
+
 inline bool waitForSignal(
     QSignalSpy &spy, int count, std::chrono::milliseconds timeout = kDefaultWaitTimeout)
 {

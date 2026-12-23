@@ -13,7 +13,11 @@
 #include <QSet>
 #include <QTimer>
 
+#include <algorithm>
 #include <chrono>
+#include <utility>
+
+#include "McpToolCallRecovery.hpp"
 
 namespace LLMQore::Mcp {
 
@@ -22,15 +26,71 @@ namespace {
 constexpr int kInitialBackoffMs = 1000;
 constexpr int kMaxBackoffMs = 30000;
 constexpr auto kInitializeTimeout = std::chrono::seconds(30);
+constexpr auto kToolCallBudget = std::chrono::seconds(30);
 
 QFuture<QList<ToolInfo>> listToolsOf(McpClient *client)
 {
+    if (!client) {
+        return failedFuture<QList<ToolInfo>>(
+            Rpc::TransportError(QStringLiteral("MCP client is not available")));
+    }
     if (client->isInitialized() && !client->serverInfo().capabilities.tools)
         return readyFuture(QList<ToolInfo>{});
     return client->listTools();
 }
 
+QPointer<QObject> renew(QPointer<QObject> &context, QObject *parent)
+{
+    delete context.data();
+    context = new QObject(parent);
+    return context;
+}
+
+bool isConnected(const McpClient *client)
+{
+    const Rpc::Transport *transport = client ? client->transport() : nullptr;
+    return transport && transport->isOpen() && client->isInitialized();
+}
+
+McpRemoteTool *registeredTool(
+    const LLMQore::ToolRegistry &registry,
+    const QList<QPointer<McpRemoteTool>> &toolsOfTheServer,
+    const QString &id)
+{
+    const LLMQore::BaseTool *registered = registry.tool(id);
+    for (const QPointer<McpRemoteTool> &tool : toolsOfTheServer) {
+        if (registered && tool.data() == registered)
+            return tool.data();
+    }
+    return nullptr;
+}
+
+void unregister(LLMQore::ToolRegistry *from, const QList<QPointer<McpRemoteTool>> &tools)
+{
+    const QPointer<LLMQore::ToolRegistry> registry(from);
+    for (const QPointer<McpRemoteTool> &tool : tools) {
+        if (registry && tool && registry->tool(tool->id()) == tool.data())
+            registry->removeTool(tool->id());
+    }
+}
+
 } // namespace
+
+struct McpToolBinder::Binding : QObject
+{
+    using QObject::QObject;
+
+    QPointer<McpClient> client;
+    QString name;
+    QList<QPointer<McpRemoteTool>> tools;
+    bool owned = false;
+    bool autoReconnect = false;
+    bool reconnectPending = false;
+    int backoffMs = kInitialBackoffMs;
+    QPointer<McpToolCallRecovery> calls;
+    QPointer<QObject> connection;
+    QPointer<QObject> listing;
+};
 
 McpToolBinder::McpToolBinder(LLMQore::ToolRegistry *registry, QObject *parent)
     : QObject(parent)
@@ -42,11 +102,18 @@ McpToolBinder::McpToolBinder(LLMQore::ToolRegistry *registry, QObject *parent)
 McpToolBinder::~McpToolBinder()
 {
     m_stopping = true;
-    for (auto it = m_bindings.begin(); it != m_bindings.end(); ++it) {
-        if (it.key())
-            disconnect(it.key(), nullptr, this, nullptr);
-        clearTools(it.value());
+    QList<QPointer<McpToolCallRecovery>> calls;
+    QList<QPointer<McpRemoteTool>> tools;
+    const QHash<McpClient *, Binding *> bindings = std::exchange(m_bindings, {});
+    for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+        disconnect(it.key(), nullptr, this, nullptr);
+        calls.append(it.value()->calls);
+        tools.append(it.value()->tools);
+        delete it.value();
     }
+    unregister(m_registry, tools);
+    for (const QPointer<McpToolCallRecovery> &callsOfTheServer : std::as_const(calls))
+        delete callsOfTheServer.data();
 }
 
 void McpToolBinder::setClientInfo(Implementation info)
@@ -62,7 +129,7 @@ bool McpToolBinder::addServer(const ServerEndpoint &endpoint)
 
     auto *client = new McpClient(transport, m_clientInfo, this);
     attach(client, endpoint.name, /*owned*/ true, /*autoReconnect*/ true);
-    initializeClient(client);
+    initializeClient(m_bindings.value(client));
     return true;
 }
 
@@ -87,210 +154,235 @@ void McpToolBinder::addClient(McpClient *client, const QString &serverName, bool
         return;
 
     attach(client, serverName, /*owned*/ false, autoReconnect);
-    resyncClient(client);
+    resyncClient(m_bindings.value(client));
 }
 
 void McpToolBinder::removeClient(McpClient *client)
 {
-    auto it = m_bindings.find(client);
-    if (it == m_bindings.end())
+    const Binding *binding = m_bindings.take(client);
+    if (!binding)
         return;
-    clearTools(it.value());
-    if (client)
-        disconnect(client, nullptr, this, nullptr);
-    m_bindings.erase(it);
+    disconnect(client, nullptr, this, nullptr);
+    release(binding, QStringLiteral("MCP server removed"));
+}
+
+void McpToolBinder::release(const Binding *binding, const QString &reason)
+{
+    const QPointer<McpToolCallRecovery> calls = binding->calls;
+    const QList<QPointer<McpRemoteTool>> tools = binding->tools;
+    delete binding;
+    unregister(m_registry, tools);
+    if (calls)
+        calls->retire(reason);
 }
 
 void McpToolBinder::shutdown()
 {
     m_stopping = true;
-    const QList<McpClient *> clients = m_bindings.keys();
-    for (McpClient *client : clients) {
-        const auto it = m_bindings.constFind(client);
-        if (it != m_bindings.cend() && it->owned && client)
+    QList<QPointer<McpClient>> owned;
+    QList<QPointer<McpToolCallRecovery>> calls;
+    for (const Binding *binding : std::as_const(m_bindings)) {
+        calls.append(binding->calls);
+        if (binding->owned)
+            owned.append(binding->client);
+    }
+    for (const QPointer<McpToolCallRecovery> &callsOfTheServer : std::as_const(calls)) {
+        if (callsOfTheServer)
+            callsOfTheServer->retire(QStringLiteral("Shut down"));
+    }
+    for (const QPointer<McpClient> &client : std::as_const(owned)) {
+        if (client)
             client->shutdown();
     }
 }
 
 void McpToolBinder::attach(McpClient *client, const QString &name, bool owned, bool autoReconnect)
 {
-    Binding binding;
-    binding.name = name;
-    binding.owned = owned;
-    binding.autoReconnect = autoReconnect;
-    binding.backoffMs = kInitialBackoffMs;
+    auto *binding = new Binding(this);
+    binding->client = client;
+    binding->name = name;
+    binding->owned = owned;
+    binding->autoReconnect = autoReconnect;
+    if (autoReconnect && !m_stopping)
+        binding->calls = new McpToolCallRecovery(client, kToolCallBudget, this);
     m_bindings.insert(client, binding);
 
-    connect(client, &McpClient::toolsChanged, this, [this, client]() {
-        resyncClient(client);
+    connect(client, &McpClient::toolsChanged, binding, [this, binding]() { resyncClient(binding); });
+    connect(client, &QObject::destroyed, binding, [this, client]() {
+        release(m_bindings.take(client), QStringLiteral("MCP client destroyed"));
     });
-
-    connect(client, &QObject::destroyed, this, [this, client]() {
-        auto it = m_bindings.find(client);
-        if (it == m_bindings.end())
-            return;
-        clearTools(it.value());
-        m_bindings.erase(it);
-    });
-
-    connect(client, &McpClient::disconnected, this, [this, client]() {
-        auto it = m_bindings.find(client);
-        if (it == m_bindings.end())
-            return;
-        emit serverDisconnected(it->name);
-        if (it->autoReconnect && !m_stopping) {
-            clearTools(it.value());
-            scheduleReconnect(client);
-        }
+    connect(client, &McpClient::disconnected, binding, [this, binding]() {
+        onDisconnected(binding);
     });
 }
 
-void McpToolBinder::initializeClient(McpClient *client)
+void McpToolBinder::onDisconnected(Binding *binding)
 {
-    QPointer<McpClient> guard(client);
-    const auto bindingIt = m_bindings.find(client);
-    if (bindingIt == m_bindings.end())
+    const QPointer<Binding> alive(binding);
+    delete binding->connection.data();
+    const QString name = binding->name;
+    emit serverDisconnected(name);
+    if (!alive || !binding->autoReconnect || m_stopping)
         return;
-    bindingIt->reconnectPending = true;
-    const QString name = bindingIt->name;
+    delete binding->listing.data();
+    unregister(m_registry, std::exchange(binding->tools, {}));
+    if (alive)
+        scheduleReconnect(binding);
+}
 
-    (void)LLMQore::compat(client->connectAndInitialize(kInitializeTimeout))
-        .then(this, [guard](const InitializeResult &) {
-            if (!guard)
-                throw Rpc::TransportError(QStringLiteral("Client destroyed during initialize"));
-            return listToolsOf(guard);
+void McpToolBinder::initializeClient(Binding *binding)
+{
+    const QPointer<Binding> alive(binding);
+    binding->reconnectPending = true;
+    const auto handshake = binding->client->connectAndInitialize(kInitializeTimeout);
+    if (!alive)
+        return;
+
+    (void)LLMQore::compat(handshake)
+        .then(this, [alive](const InitializeResult &) {
+            return listToolsOf(alive ? alive->client.data() : nullptr);
         })
         .unwrap()
-        .then(this, [this, guard, name](const QList<ToolInfo> &tools) {
-            auto it = guard ? m_bindings.find(guard) : m_bindings.end();
-            if (it == m_bindings.end())
-                return;
-            const Rpc::Transport *transport = guard->transport();
-            if (!guard->isInitialized() || !transport || !transport->isOpen())
+        .then(binding, [this, binding](const QList<ToolInfo> &tools) {
+            if (!isConnected(binding->client))
                 throw Rpc::TransportError(QStringLiteral("Disconnected during initialize"));
-            it->reconnectPending = false;
-            it->backoffMs = kInitialBackoffMs;
-            applyTools(guard, tools);
-            emit toolsSynced(name, tools.size());
-            emit serverInitialized(name, guard->serverInfo());
+            binding->reconnectPending = false;
+            binding->backoffMs = kInitialBackoffMs;
+
+            const QString name = binding->name;
+            const InitializeResult info = binding->client->serverInfo();
+            const QPointer<QObject> connection = renew(binding->connection, binding);
+            const auto isUp = [&]() { return connection && isConnected(binding->client); };
+            const bool applied = applyTools(binding, tools);
+            if (applied && isUp())
+                emit toolsSynced(name, tools.size());
+            if (isUp())
+                emit serverInitialized(name, info);
+            if (isUp())
+                retryWaitingCalls(binding);
         })
-        .onFailed(this, [this, guard, name](const std::exception &e) {
+        .onFailed(binding, [this, binding](const std::exception &e) {
+            if (!binding->client)
+                return;
+            const QPointer<Binding> alive(binding);
+            const QString name = binding->name;
             const QString error = QString::fromUtf8(e.what());
             qCWarning(llmMcpLog).noquote()
                 << QString("MCP server '%1': initialize failed: %2").arg(name, error);
             emit serverInitFailed(name, error);
-            auto it = guard ? m_bindings.find(guard) : m_bindings.end();
-            if (it == m_bindings.end())
+            if (!alive)
                 return;
-            it->reconnectPending = false;
-            if (it->autoReconnect && !m_stopping) {
-                it->backoffMs = (std::min)(it->backoffMs * 2, kMaxBackoffMs);
-                scheduleReconnect(guard);
+            binding->reconnectPending = false;
+            if (binding->autoReconnect) {
+                binding->backoffMs = (std::min)(binding->backoffMs * 2, kMaxBackoffMs);
+                scheduleReconnect(binding);
             }
         });
 }
 
-void McpToolBinder::resyncClient(McpClient *client)
+void McpToolBinder::resyncClient(Binding *binding)
 {
-    const auto it = m_bindings.constFind(client);
-    if (it == m_bindings.cend())
+    const QPointer<Binding> alive(binding);
+    const auto listed = LLMQore::compat(listToolsOf(binding->client));
+    if (!alive)
         return;
-    QPointer<McpClient> guard(client);
-    const QString name = it->name;
 
-    (void)LLMQore::compat(listToolsOf(client))
-        .then(this, [this, guard, name](const QList<ToolInfo> &tools) {
-            if (!guard || !m_bindings.contains(guard))
-                return;
-            applyTools(guard, tools);
+    const QString name = binding->name;
+    (void)listed.then(binding, [this, binding, name](const QList<ToolInfo> &tools) {
+        if (applyTools(binding, tools))
             emit toolsSynced(name, tools.size());
-        })
-        .onFailed(this, [name](const std::exception &e) {
-            qCWarning(llmMcpLog).noquote()
-                << QString("MCP server '%1': tool listing failed: %2")
-                       .arg(name, QString::fromUtf8(e.what()));
-        });
+    });
+    (void)listed.onFailed(this, [name](const std::exception &e) {
+        qCWarning(llmMcpLog).noquote() << QString("MCP server '%1': tool listing failed: %2")
+                                              .arg(name, QString::fromUtf8(e.what()));
+    });
+    if (binding->calls) {
+        binding->calls->endOutdated(
+            QStringLiteral("The MCP server changed its tools while the call was waiting"));
+    }
 }
 
-void McpToolBinder::applyTools(McpClient *client, const QList<ToolInfo> &tools)
+bool McpToolBinder::applyTools(Binding *binding, const QList<ToolInfo> &tools)
 {
-    auto bindingIt = m_bindings.find(client);
-    if (bindingIt == m_bindings.end() || !m_registry)
-        return;
-    Binding &binding = bindingIt.value();
+    if (!binding->client || !m_registry)
+        return false;
+    LLMQore::ToolRegistry *registry = m_registry;
+    const QPointer<QObject> listing = renew(binding->listing, binding);
+    connect(registry, &QObject::destroyed, listing, [listing]() { delete listing.data(); });
 
-    QHash<QString, McpRemoteTool *> current;
-    current.reserve(binding.tools.size());
-    for (const QPointer<McpRemoteTool> &tool : std::as_const(binding.tools)) {
-        if (tool)
-            current.insert(tool->id(), tool.data());
-    }
+    const auto isTaken = [&](const QString &id) {
+        if (!registry->tool(id))
+            return false;
+        qCWarning(llmMcpLog).noquote()
+            << QString("MCP server '%1': tool id '%2' is already registered by another "
+                       "provider, skipping")
+                   .arg(binding->name, id);
+        return true;
+    };
 
-    QSet<QString> incoming;
-    incoming.reserve(tools.size());
-    QList<QPointer<McpRemoteTool>> next;
-    next.reserve(tools.size());
+    QSet<QString> offered;
     for (const ToolInfo &info : tools) {
-        const QString id = McpRemoteTool::composeId(binding.name, info.name);
-        incoming.insert(id);
-        McpRemoteTool *mine = current.value(id, nullptr);
-        if (mine && mine->info().toJson() == info.toJson()) {
-            next.append(mine);
-            continue;
-        }
-        LLMQore::BaseTool *registered = m_registry->tool(id);
-        if (registered && registered != mine) {
-            qCWarning(llmMcpLog).noquote()
-                << QString("MCP server '%1': tool id '%2' is already registered by another "
-                           "provider, skipping")
-                       .arg(binding.name, id);
-            continue;
-        }
-        if (mine)
-            m_registry->removeTool(id);
-        auto *tool = new McpRemoteTool(client, binding.name, info);
-        m_registry->addTool(tool);
-        next.append(tool);
-    }
-
-    for (auto it = current.cbegin(); it != current.cend(); ++it) {
-        if (!incoming.contains(it.key()) && m_registry->tool(it.key()) == it.value())
-            m_registry->removeTool(it.key());
-    }
-    binding.tools = std::move(next);
-}
-
-void McpToolBinder::clearTools(Binding &binding)
-{
-    if (m_registry) {
-        for (const QPointer<McpRemoteTool> &tool : std::as_const(binding.tools)) {
-            if (!tool)
+        const QString id = McpRemoteTool::composeId(binding->name, info.name);
+        offered.insert(id);
+        if (McpRemoteTool *mine = registeredTool(*registry, binding->tools, id)) {
+            if (mine->info().toJson() == info.toJson())
                 continue;
-            const QString id = tool->id();
-            if (m_registry->tool(id) == tool.data())
-                m_registry->removeTool(id);
+            binding->tools.removeOne(mine);
+            registry->removeTool(id);
+            if (!listing)
+                return false;
+        }
+        if (isTaken(id))
+            continue;
+        McpRemoteTool *tool = binding->calls
+                                  ? new RecoverableRemoteTool(
+                                        binding->calls, binding->client, binding->name, info)
+                                  : new McpRemoteTool(binding->client, binding->name, info);
+        binding->tools.append(tool);
+        registry->addTool(tool);
+        if (!listing)
+            return false;
+    }
+
+    const QList<QPointer<McpRemoteTool>> listed = binding->tools;
+    for (const QPointer<McpRemoteTool> &tool : listed) {
+        const bool registered = tool && registry->tool(tool->id()) == tool.data();
+        if (registered && offered.contains(tool->id()))
+            continue;
+        binding->tools.removeOne(tool);
+        if (registered) {
+            registry->removeTool(tool->id());
+            if (!listing)
+                return false;
         }
     }
-    binding.tools.clear();
+    return true;
 }
 
-void McpToolBinder::scheduleReconnect(McpClient *client)
+void McpToolBinder::retryWaitingCalls(const Binding *binding)
 {
-    auto it = m_bindings.find(client);
-    if (it == m_bindings.end() || it->reconnectPending || m_stopping)
+    if (!binding->calls || m_stopping)
         return;
-    it->reconnectPending = true;
+    binding->calls->retryWaiting(binding->connection, [this, binding](const QString &toolName) {
+        const QString id = McpRemoteTool::composeId(binding->name, toolName);
+        return m_registry && registeredTool(*m_registry, binding->tools, id);
+    });
+}
+
+void McpToolBinder::scheduleReconnect(Binding *binding)
+{
+    if (binding->reconnectPending || m_stopping)
+        return;
+    binding->reconnectPending = true;
 
     qCInfo(llmMcpLog).noquote()
         << QString("MCP server '%1': disconnected, reconnect in %2 ms")
-               .arg(it->name)
-               .arg(it->backoffMs);
+               .arg(binding->name)
+               .arg(binding->backoffMs);
 
-    QPointer<McpClient> guard(client);
-    QTimer::singleShot(it->backoffMs, this, [this, guard]() {
-        if (m_stopping || !guard || !m_bindings.contains(guard))
-            return;
-        initializeClient(guard);
+    QTimer::singleShot(binding->backoffMs, binding, [this, binding]() {
+        if (!m_stopping && binding->client)
+            initializeClient(binding);
     });
 }
 

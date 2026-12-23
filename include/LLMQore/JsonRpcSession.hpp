@@ -35,6 +35,8 @@ enum class MessageKind { Request, Notification, Response, Invalid };
 
 [[nodiscard]] LLMQORE_EXPORT QString idToString(const QJsonValue &id);
 
+class IncomingRequest;
+
 class LLMQORE_EXPORT JsonRpcSession : public QObject
 {
     Q_OBJECT
@@ -100,6 +102,8 @@ private slots:
 
 private:
     friend class ProtocolPeer;
+    friend class IncomingRequest;
+    friend class IncomingNotifications;
 
     quint64 resetConnection();
     QString allocateId();
@@ -134,8 +138,8 @@ private:
     QHash<QString, NotifyHandler> m_notifyHandlers;
     QHash<QString, ProgressHandler> m_progressHandlers;
 
-    enum class IncomingState { Active, Cancelled };
-    QHash<QString, IncomingState> m_incoming;
+    struct IncomingRequests;
+    std::unique_ptr<IncomingRequests> m_incoming;
     quint64 m_connectionGeneration = 0;
     QString m_currentProgressToken;
 };

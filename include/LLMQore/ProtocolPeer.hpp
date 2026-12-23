@@ -60,6 +60,9 @@ public:
         const QJsonObject &params = {},
         std::chrono::milliseconds timeout = std::chrono::seconds(30));
 
+    JsonRpcSession::CancellableRequest requestWithId(
+        const QString &method, const QJsonObject &params, std::chrono::milliseconds timeout);
+
     QFuture<QJsonValue> requestUngated(
         const QString &method,
         const QJsonObject &params = {},

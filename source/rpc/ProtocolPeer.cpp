@@ -141,11 +141,19 @@ QJsonValue ProtocolPeer::handshakeResult(
 QFuture<QJsonValue> ProtocolPeer::request(
     const QString &method, const QJsonObject &params, std::chrono::milliseconds timeout)
 {
+    return requestWithId(method, params, timeout).future;
+}
+
+JsonRpcSession::CancellableRequest ProtocolPeer::requestWithId(
+    const QString &method, const QJsonObject &params, std::chrono::milliseconds timeout)
+{
     if (!m_initialized) {
-        return LLMQore::failedFuture<QJsonValue>(
-            ProtocolError(QStringLiteral("Client not initialized")));
+        return {
+            LLMQore::failedFuture<QJsonValue>(
+                ProtocolError(QStringLiteral("Client not initialized"))),
+            QString()};
     }
-    return m_session->sendRequest(method, params, timeout);
+    return m_session->sendRequestImpl(method, params, timeout, false);
 }
 
 QFuture<QJsonValue> ProtocolPeer::requestUngated(

@@ -92,7 +92,8 @@ target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
 
 When upgrading from 0.8, follow [Migrating to 0.9](migration-0.9.md) and rebuild
-your application.
+your application. When upgrading from 0.9.0, read
+[Changes after 0.9.0](migration-0.9.md#changes-after-090).
 
 ## Installed
 
