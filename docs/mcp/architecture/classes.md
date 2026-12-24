@@ -140,15 +140,17 @@ A Streamable HTTP server that has restarted answers a request from the old sessi
 **What ends the wait with an error:**
 
 - The 30 seconds are over.
-- The server no longer offers a tool of that name.
+- The tool is no longer registered after the reconnect: the server no longer offers it, or the host has removed or replaced it.
 - The server reports a changed tool list, even if the tool is still in it. The binder applies overlapping listings in the order their answers arrive, so it cannot tell which one is current.
 - The server is removed, its client or the binder is destroyed, or `shutdown()` is called.
 
 A second refusal ends the call too. Other calls that were open in the lost session may have run, so they are not repeated and end with an error. A changed tool list or `removeClient()` does not touch a call that is in flight.
 
-**Cancellation.** If the caller cancels the future, the wait ends, and a retry that is already in flight is cancelled at the server. Cancelling the first attempt does not reach the server; it only rules out the retry.
+**Cancellation.** If the caller cancels the future, the wait ends, and the server is asked to cancel a retry that is already in flight. The tool may still run to its end. Cancelling the first attempt does not reach the server; it only rules out the retry.
 
-**Known limit.** A changed tool list and a `notifications/cancelled` take effect when `JsonRpcSession` handles the message. The cancellation may come from the server, or from the client of an `McpServer` that offers the tool. Host code can delay that moment by running an event loop, for example with a modal dialog in a slot on `McpClient::logMessage`, or on `Rpc::Transport::messageReceived` connected before the client. The reconnect can then finish first, and the call is still sent again.
+**Known limits.** A changed tool list and a `notifications/cancelled` take effect only when `JsonRpcSession` handles the message. The cancellation may come from the server, or from the client of an `McpServer` that offers the tool. Host code can delay that moment by running an event loop, for example with a modal dialog in a slot on `McpClient::logMessage`, or on `Rpc::Transport::messageReceived` connected before the client. The reconnect can then finish first, and the call is still sent again.
+
+Once the binder has received `requestRejected`, cancelling the refused request by its ID no longer stops the retry, whether the server or `McpClient::cancel()` does it. Cancel the future instead. If a slot completes another handshake on the client while the binder is still finishing the reconnect, the call is sent in that newer session, although the binder has not listed its tools.
 
 ## What ships with each seam
 
@@ -166,7 +168,7 @@ None of these are wired into `mcp-bridge`: what the bridge exposes is a product 
 - **`Rpc::JsonRpcSession`** — owned by `McpClient` or `McpServer`. Never outlives owner.
 - **`Rpc::Transport`** — passed via constructor, NOT reparented. Caller owns lifetime.
 - **`McpRemoteTool`** — parented to `ToolRegistry` (via `addTool`). Dies with registry or on `McpToolBinder` resync. Its id is `<server>_<tool>` when the binder knows the server name, so two servers exposing the same tool never collide.
-- **`McpToolBinder`** — keeps an internal binding for each server, the context of all work for that server. Removing the server, destroying its client or deleting the binder ends that work, and the binder emits nothing more for the server, not even `serverInitFailed` for a handshake that was under way. `removeClient()` and deleting the binder are allowed in a slot on the binder's or the registry's signals, and while a request is being sent.
+- **`McpToolBinder`** — keeps an internal binding for each server, the context of all work for that server. Removing the server, destroying its client or deleting the binder ends that work, and the binder emits nothing more for the server, not even `serverInitFailed` for a handshake that was under way. `removeClient()` and deleting the binder are allowed in a slot on the binder's or the registry's signals. While a request is being sent, `removeClient()` is allowed too, but the binder may be deleted only if it owns neither the client nor the transport.
 - **`McpToolCallRecovery`** — child of the binder. After `removeClient()` it stays until the calls in flight have ended. Deleting the binder ends them with an error.
 - **Providers** (`BasePromptProvider`, `BaseResourceProvider`, `BaseRootsProvider`, `BaseElicitationProvider`) and sampling `BaseClient` — held as `QPointer`. Caller owns, must outlive server/client, and must keep them on the server's or client's thread: they are called from it and emit their signals on it, and installing one that lives elsewhere trips an assertion in Debug builds. The shipped implementations are ordinary `QObject`s and follow the same rule.
 - **Ready answers** — a provider that already knows its answer returns `readyFuture(...)` from `FutureUtils.hpp`. No provider in the tree builds a `QPromise` by hand; the ones that still hold promises (`TerminalManager`'s exit waiters, the session request tables) are genuinely deferred, which is a different thing.
