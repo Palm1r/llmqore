@@ -131,6 +131,7 @@ TEST_F(McpStaleSessionRetryTest, CallerGetsTheResultAfterTheServerRestarts)
         server = std::make_unique<McpServer>(
             serverTransport.get(), McpServerConfig{{"restarted-server", "0.0.1"}});
         tool = new ControlledTool("echo", [&runs]() { ++runs; });
+        tool->setParent(server.get());
         server->addTool(tool);
         server->start();
         config.port = serverTransport->serverPort();
@@ -157,6 +158,7 @@ TEST_F(McpStaleSessionRetryTest, CallerGetsTheResultAfterTheServerRestarts)
     QObject::connect(server->session(), &Rpc::JsonRpcSession::incomingRequest, server.get(), record);
     QObject::connect(
         server->session(), &Rpc::JsonRpcSession::notificationReceived, server.get(), record);
+    ASSERT_NE(manager.tool("srv_echo"), nullptr);
     const auto call = manager.tool("srv_echo")->executeAsync(QJsonObject{{"text", "hello"}});
 
     ASSERT_TRUE(waitForSignal(synced, 2));

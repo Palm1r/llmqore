@@ -349,6 +349,7 @@ TEST_F(McpToolBinderTest, ACallInFlightWhenTheConnectionDropsEndsWithAnError)
 {
     Loopback loop("upstream");
     auto *tool = new ControlledTool("slow");
+    tool->setParent(loop.server);
     loop.server->addTool(tool);
     ASSERT_TRUE(endsWithOneResult(loop.client->connectAndInitialize()));
     ToolRegistry registry;
@@ -356,6 +357,7 @@ TEST_F(McpToolBinderTest, ACallInFlightWhenTheConnectionDropsEndsWithAnError)
     QSignalSpy synced(&binder, &McpToolBinder::toolsSynced);
     binder.addClient(loop.client, "srv", true);
     ASSERT_TRUE(waitForSignal(synced, 1));
+    ASSERT_NE(registry.tool("srv_slow"), nullptr);
     const auto call = registry.tool("srv_slow")->executeAsync(QJsonObject{});
     ASSERT_TRUE(waitUntil([&]() { return tool->executions() == 1; }));
 
@@ -365,6 +367,29 @@ TEST_F(McpToolBinderTest, ACallInFlightWhenTheConnectionDropsEndsWithAnError)
     ASSERT_TRUE(waitForSignal(synced, 2));
     pumpEventLoop(std::chrono::milliseconds(50));
     EXPECT_EQ(tool->executions(), 1) << "it may have run already, so it must not run again";
+}
+
+TEST_F(McpToolBinderTest, ACallInFlightWhenItsServerIsRemovedEndsWithItsOwnAnswer)
+{
+    BoundUpstream upstream;
+    const auto call = upstream.callTool();
+
+    upstream.binder->removeClient(upstream.client);
+    pumpEventLoop(std::chrono::milliseconds(50));
+    EXPECT_FALSE(call.isFinished());
+    upstream.http.answerCall(0, "its own answer");
+
+    EXPECT_EQ(outcomeOf(call).toStdString(), "result: its own answer");
+}
+
+TEST_F(McpToolBinderTest, ACallInFlightWhenItsClientIsDestroyedEndsWithAnError)
+{
+    BoundUpstream upstream;
+    const auto call = upstream.callTool();
+
+    delete upstream.client.data();
+
+    EXPECT_EQ(outcomeOf(call).toStdString(), "error: Session destroyed");
 }
 
 TEST_F(McpToolBinderTest, RemovingAServerWhileItsToolsChangeLeavesNoTools)
