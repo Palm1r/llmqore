@@ -8,7 +8,7 @@ from conan.tools.files import copy
 
 class LLMQoreConan(ConanFile):
     name = "llmqore"
-    version = "0.9.0"
+    version = "0.10.0"
     package_type = "library"
     license = "MIT"
     homepage = "https://github.com/Palm1r/llmqore"

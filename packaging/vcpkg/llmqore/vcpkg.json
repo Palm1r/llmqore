@@ -1,6 +1,6 @@
 {
   "name": "llmqore",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Qt/C++ library for LLM providers, MCP and ACP",
   "homepage": "https://github.com/Palm1r/llmqore",
   "license": "MIT",
