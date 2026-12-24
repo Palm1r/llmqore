@@ -454,7 +454,7 @@ TEST_F(McpStaleSessionRetryTest, ACallIsNotRetriedOnceItsToolIsGone)
         ASSERT_TRUE(waitForReconnect(upstream));
 
         EXPECT_EQ(
-            outcomeOf(call).toStdString(), "error: The MCP server no longer offers the tool 'echo'");
+            outcomeOf(call).toStdString(), "error: The MCP tool 'echo' is no longer registered");
         EXPECT_EQ(upstream.http.callCount(), 1);
     }
 }

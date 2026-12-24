@@ -189,7 +189,7 @@ void McpToolCallRecovery::retryWaiting(QObject *connection, const IsBound &isBou
             finish(
                 call,
                 LLMQore::ToolResult::error(
-                    QString("The MCP server no longer offers the tool '%1'").arg(call->toolName)));
+                    QString("The MCP tool '%1' is no longer registered").arg(call->toolName)));
         } else {
             call->stage = Call::Stage::Retry;
             if (QTimer *timer = std::exchange(call->deadlineTimer, nullptr))
