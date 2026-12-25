@@ -115,7 +115,7 @@ Text-only providers (OpenAI Chat, Ollama) need tool results as plain strings. Th
 
 ### Error results
 
-Tool failures produce results with an error flag set. The model sees the error and can self-correct. The same error path is used when a tool's async future throws an exception or ends without a result. In the second case the error text is "Request cancelled before completion", also when nobody cancelled the tool.
+Tool failures produce results with an error flag set. The model sees the error and can self-correct. The same error path is used when a tool throws before it returns a future, and when its future throws an exception or ends without a result. In the last case the error text is "Request cancelled before completion", also when nobody cancelled the tool.
 
 ### Structured content
 
