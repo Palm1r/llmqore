@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <QPromise>
 #include <QSignalSpy>
 #include <QtConcurrent/QtConcurrent>
 
@@ -118,6 +119,26 @@ public:
     }
 };
 
+class GivenFutureTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    explicit GivenFutureTool(const QFuture<ToolResult> &future, QObject *parent = nullptr)
+        : BaseTool(parent)
+        , m_future(future)
+    {}
+
+    QString id() const override { return "given_future_tool"; }
+    QString displayName() const override { return "Given Future Tool"; }
+    QString description() const override { return "Returns the future it was given"; }
+    QJsonObject parametersSchema() const override { return {}; }
+
+    QFuture<ToolResult> executeAsync(const QJsonObject &) override { return m_future; }
+
+private:
+    QFuture<ToolResult> m_future;
+};
+
 class ToolHandlerTest : public ::testing::Test
 {
 protected:
@@ -215,6 +236,47 @@ TEST_F(ToolHandlerTest, ExecuteFailure_StdException)
     EXPECT_TRUE(failedSpy.wait(3000));
     EXPECT_EQ(failedSpy.count(), 1);
     // std::exception is caught; the exact message may be wrapped by QFuture
+    EXPECT_FALSE(failedSpy[0][2].toString().isEmpty());
+}
+
+TEST_F(ToolHandlerTest, FutureCancelledWithoutResultFails)
+{
+    const QFuture<ToolResult> cancelled;
+    ASSERT_TRUE(cancelled.isCanceled());
+
+    ToolHandler handler;
+    GivenFutureTool tool(cancelled);
+    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
+    QSignalSpy failedSpy(&handler, &ToolHandler::toolFailed);
+
+    handler.executeToolAsync("req-1", "tool-1", &tool, {});
+
+    ASSERT_TRUE(failedSpy.wait(3000));
+    EXPECT_EQ(failedSpy.count(), 1);
+    EXPECT_EQ(completedSpy.count(), 0);
+
+    EXPECT_EQ(failedSpy[0][0].toString(), "req-1");
+    EXPECT_EQ(failedSpy[0][1].toString(), "tool-1");
+    EXPECT_FALSE(failedSpy[0][2].toString().isEmpty());
+}
+
+TEST_F(ToolHandlerTest, FutureFinishedWithoutResultFails)
+{
+    QPromise<ToolResult> promise;
+    promise.start();
+    promise.finish();
+    ASSERT_FALSE(promise.future().isCanceled());
+
+    ToolHandler handler;
+    GivenFutureTool tool(promise.future());
+    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
+    QSignalSpy failedSpy(&handler, &ToolHandler::toolFailed);
+
+    handler.executeToolAsync("req-1", "tool-1", &tool, {});
+
+    ASSERT_TRUE(failedSpy.wait(3000));
+    EXPECT_EQ(failedSpy.count(), 1);
+    EXPECT_EQ(completedSpy.count(), 0);
     EXPECT_FALSE(failedSpy[0][2].toString().isEmpty());
 }
 
