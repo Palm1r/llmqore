@@ -110,6 +110,7 @@ struct TryEachState
     std::function<std::optional<QJsonValue>(const T &)> extract;
     QString notFoundMsg;
     std::shared_ptr<QPromise<QJsonValue>> promise;
+    std::optional<Rpc::RemoteError> firstProviderError;
     int index = 0;
 };
 
@@ -120,8 +121,9 @@ void tryEachAdvance(std::shared_ptr<TryEachState<Provider, T>> s)
         ++s->index;
 
     if (s->index >= s->providers.size()) {
-        s->promise->setException(std::make_exception_ptr(
-            Rpc::RemoteError(Rpc::ErrorCode::InvalidParams, s->notFoundMsg)));
+        s->promise->setException(
+            std::make_exception_ptr(s->firstProviderError.value_or(
+                Rpc::RemoteError(Rpc::ErrorCode::InvalidParams, s->notFoundMsg))));
         s->promise->finish();
         return;
     }
@@ -139,7 +141,12 @@ void tryEachAdvance(std::shared_ptr<TryEachState<Provider, T>> s)
                 tryEachAdvance(s);
             }
         })
-        .onFailed(s->ctx, [s](const std::exception &) { tryEachAdvance(s); });
+        .onFailed(s->ctx, [s](const std::exception &e) {
+            const auto *providerError = dynamic_cast<const Rpc::RemoteError *>(&e);
+            if (providerError && !s->firstProviderError)
+                s->firstProviderError.emplace(*providerError);
+            tryEachAdvance(s);
+        });
 }
 
 template<typename Provider, typename T, typename Run, typename Extract>

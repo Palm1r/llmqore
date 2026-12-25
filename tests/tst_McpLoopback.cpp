@@ -331,7 +331,7 @@ public:
     }
     QFuture<PromptGetResult> getPrompt(const QString &, const QJsonObject &) override
     {
-        throw std::runtime_error("the prompt folder is gone");
+        throw Rpc::RemoteError(Rpc::ErrorCode::InternalError, "the prompt folder is gone");
     }
     QFuture<CompletionResult> completeArgument(
         const QString &, const QString &, const QString &, const QJsonObject &) override
@@ -1085,6 +1085,27 @@ TEST_F(McpLoopbackTest, ListPromptsSkipsAProviderThatThrowsAtOnce)
     EXPECT_EQ(prompts.first().name, "greet");
 }
 
+TEST_F(McpLoopbackTest, TheFirstErrorOfAPromptProviderIsSentOnlyWhenNoneAnswers)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new ThrowingPromptProvider(pair.server));
+    pair.initialize();
+
+    const auto errorFor = [&pair](const QString &name) -> QString {
+        try {
+            waitForFuture(pair.client->getPrompt(name));
+        } catch (const Rpc::RemoteError &e) {
+            return QString("%1 %2").arg(e.code()).arg(e.remoteMessage());
+        }
+        return "answered";
+    };
+    EXPECT_EQ(errorFor("greet"), "-32603 the prompt folder is gone");
+
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    EXPECT_EQ(errorFor("unknown"), "-32603 the prompt folder is gone");
+    EXPECT_EQ(waitForFuture(pair.client->getPrompt("greet")).description, "Greeting");
+}
+
 TEST_F(McpLoopbackTest, CompletionCapabilityAdvertisedWithProviders)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
@@ -1755,6 +1776,21 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsALaterProviderThatThrowsAtOnce)
     const QList<ResourceContents> contents = watcher.future().result();
     ASSERT_EQ(contents.size(), 1);
     EXPECT_EQ(contents.first().text, "from the third provider");
+}
+
+TEST_F(McpLoopbackTest, AnUnknownUriOfAStaticProviderIsAnsweredWithInvalidParams)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addResourceProvider(new StaticResourceProvider(pair.server));
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->readResource("mem://missing"));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+        EXPECT_EQ(e.remoteMessage(), "Resource not found: mem://missing");
+    }
 }
 
 TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderWhoseEntriesHaveNoUri)
