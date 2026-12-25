@@ -70,7 +70,7 @@ flowchart LR
 
 3. **Typed failure recovery** — used by remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
 
-4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
+4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. A provider whose future fails or ends without a result is left out. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
 
 5. **Sequential try-each** — McpServer tries providers one at a time until one returns a result. Heap-allocated shared state with recursive chaining. Used for `resources/read`, `prompts/get`.
 

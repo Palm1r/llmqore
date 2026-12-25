@@ -208,7 +208,7 @@ type for the whole library.
 
 | Method / notification | Client | Server | Tests |
 |---|---|---|---|
-| `prompts/list` | ✅ `McpClient::listPrompts`, every page (see Pagination) | ✅ Aggregates across every registered `BasePromptProvider` | `tst_McpLoopback.PromptsListAndGet`, `ListPromptsFollowsNextCursorToTheLastPage` |
+| `prompts/list` | ✅ `McpClient::listPrompts`, every page (see Pagination) | ✅ Aggregates across every registered `BasePromptProvider` | `tst_McpLoopback.PromptsListAndGet`, `ListPromptsFollowsNextCursorToTheLastPage`, `ListPromptsSkipsAProviderThatGivesNoResult` |
 | `prompts/get` (with argument substitution) | ✅ `McpClient::getPrompt` | ✅ `BasePromptProvider::getPrompt` returns a `PromptGetResult` | Same |
 | `notifications/prompts/list_changed` | ✅ Client emits `promptsChanged` signal | ✅ Server forwards from provider's `listChanged` signal | Direct type-test coverage |
 | Server declares `prompts.listChanged` capability | — | ✅ Conditional on provider presence | `tst_McpTypes.ServerCapabilitiesPreservePromptsAndLogging` |
@@ -233,7 +233,7 @@ throwing `Rpc::RemoteError(ErrorCode::InvalidParams, ...)` from inside the futur
 | `BaseResourceProvider::completeArgument(templateUri, placeholderName, partialValue, contextArguments)` virtual | ✅ Same default semantics. |
 | Client helper `McpClient::complete(ref, argumentName, partialValue, contextArguments)` | ✅ Returns `CompletionResult { values, total?, hasMore }`. |
 | `context.arguments` field for dependent-value completion (2025-06-18+) | ✅ Forwarded verbatim to providers. |
-| Tests | ✅ `tst_McpTypes.CompletionTypesRoundTrip`, `ServerCapabilitiesCompletionsFlag`; `tst_McpLoopback.CompletionCapabilityAdvertisedWithProviders`, `CompletionForPromptArgumentReturnsFilteredSuggestions`, `CompletionForResourceTemplatePlaceholder`, `CompletionDefaultProviderReturnsEmptyList`. |
+| Tests | ✅ `tst_McpTypes.CompletionTypesRoundTrip`, `ServerCapabilitiesCompletionsFlag`; `tst_McpLoopback.CompletionCapabilityAdvertisedWithProviders`, `CompletionForPromptArgumentReturnsFilteredSuggestions`, `CompletionForResourceTemplatePlaceholder`, `CompletionDefaultProviderReturnsEmptyList`, `CompletionSkipsAProviderThatGivesNoResult`. |
 
 Note: completion is deliberately advisory — provider implementations that
 cannot answer should return an empty `CompletionResult` rather than throw.
@@ -280,7 +280,7 @@ describes the categories and how to see the messages themselves.
 | **Progress** (`notifications/progress`) | ✅ | Built on progress tokens carried in `params._meta.progressToken`. `JsonRpcSession::sendCancellableRequest()` tags outbound requests with a token equal to the request id and routes `notifications/progress` back to the caller's registered `ProgressHandler`. Server-side request handlers call `session()->sendProgress(token, progress, total, message)` using `session()->currentProgressToken()` captured inside the handler. `McpClient::callToolWithProgress(name, args, onProgress)` is a convenience wrapper that registers and clears the handler around the call. Tests: `tst_McpLoopback.ProgressNotificationsDeliveredToCallback`. |
 | **Pagination** (`cursor` / `nextCursor`) | ✅ | `McpClient::listTools()`, `listResources()`, `listResourceTemplates()` and `listPrompts()` send the server's `nextCursor` back as `params.cursor` and keep asking until a page comes without one, then resolve with the items of every page in order. A `nextCursor` that is empty, `null` or not a string ends the listing. The pages are requested one after another, each with its own request timeout, and `cachedTools()` changes only once the last page has arrived. The listing fails, and none of its items are returned, when a page fails (for example with `-32602` for a cursor the server no longer accepts), when the server sends a cursor it already sent, and when it still sends a `nextCursor` after 1000 pages; the last two fail with `Rpc::ProtocolError`. `McpServer` answers each list request with the complete list and never sends `nextCursor`. Tests: `tst_McpLoopback.*FollowsNextCursorToTheLastPage`, `AnEmptyOrNullNextCursorEndsTheListing`, `ListingFailsWhenTheServerIgnoresTheCursor`, `ListingFailsWhenTheCursorsGoRoundInACircle`, `ListingFailsWhenTheServerNeverStopsPaging`, `AFailedPageFailsTheWholeListing`. |
 | **Tasks** (experimental 2025-11-25) | ❌ | Durable / pollable / deferred tool invocations. Out of scope for MVP. |
-| **Error reporting** | ✅ | JSON-RPC error envelopes; exceptions in handlers are caught and serialised. `Rpc::CancelledError` maps to `-32800 RequestCancelled`. |
+| **Error reporting** | ✅ | JSON-RPC error envelopes; exceptions in handlers are caught and serialised. `Rpc::CancelledError` maps to `-32800 RequestCancelled`. A handler whose future ends without a result is answered with `-32603 InternalError`. |
 | **Argument completion** | ❌ | See Completion above. |
 
 ---

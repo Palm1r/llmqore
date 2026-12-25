@@ -97,7 +97,7 @@ sequenceDiagram
 
 5. **Stream end.** Three outcomes are possible: an error (transport or HTTP) triggers failure notification and cleanup; pending tool-use blocks trigger the tool execution phase; otherwise the request completes normally with the stop reason captured from the message.
 
-6. **Tool execution.** `ToolsManager` queues all pending tool calls, runs them asynchronously, and collects their results. Each tool produces a `ToolResult` (or an error result if it throws).
+6. **Tool execution.** `ToolsManager` queues all pending tool calls, runs them asynchronously, and collects their results. Each tool produces a `ToolResult` (or an [error result](tools.md#error-results)).
 
 7. **Continuation.** After tool execution, the client increments the request's round counter and checks it against the limit (default 10). It builds the continuation body — the provider incorporates the assistant's response and the tool results into a new payload — and resends; the request re-enters the HTTP phase under the same request ID. On a missing body or an exceeded limit the request is aborted with a descriptive error. The tool ledger for the closing round is cleared before the loop is notified, so a model that reuses a tool-call id in the next round is executed again rather than deduplicated away.
 
