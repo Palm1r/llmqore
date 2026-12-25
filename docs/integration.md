@@ -2,7 +2,7 @@
 
 ## Package managers
 
-LLMQore 0.9.0 includes a Conan 2 recipe and a vcpkg overlay port. Both build the
+LLMQore includes a Conan 2 recipe and a vcpkg overlay port. Both build the
 library from your LLMQore checkout. These instructions work without a listing in
 ConanCenter or the public vcpkg registry.
 
@@ -23,12 +23,12 @@ directory when switching kits.
 
 Run `conan profile detect` once if you don't have a profile. From your application
 directory, export the recipe and sources to the local Conan cache, then install
-the package with your existing Qt 6.
+the package with your existing Qt 6. `[*]` selects the newest version in the cache.
 
 ```sh
 export CMAKE_PREFIX_PATH=/path/to/Qt/6.x.x/gcc_64
 conan export /path/to/llmqore
-conan install --requires=llmqore/0.9.0 -o 'llmqore/*:system_qt=6' \
+conan install --requires='llmqore/[*]' -o 'llmqore/*:system_qt=6' \
     -s compiler.cppstd=20 --build=missing -g CMakeDeps -g CMakeToolchain -of build/conan
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/build/conan/conan_toolchain.cmake"
@@ -37,7 +37,7 @@ cmake --build build --config Release
 
 Use `system_qt=5` for Qt 5.15. Omit `system_qt` to get Qt 6 from Conan.
 Add `-o 'llmqore/*:shared=True'` for a shared library. In a Conan project, put
-`llmqore/0.9.0` in your requirements and the same options in your profile.
+`llmqore/[*]` in your requirements and the same options in your profile.
 Conan caches the Qt major version for external builds. When changing kits within
 one major version, rebuild with `--build='llmqore/*'` instead of `--build=missing`.
 
@@ -104,7 +104,7 @@ cmake --install build --prefix /usr/local
 ```
 
 ```cmake
-find_package(LLMQore 0.9 REQUIRED)
+find_package(LLMQore REQUIRED)
 target_compile_features(YourApp PRIVATE cxx_std_20)
 target_link_libraries(YourApp PRIVATE LLMQore::LLMQore)
 ```
