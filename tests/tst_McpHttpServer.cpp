@@ -3080,6 +3080,43 @@ TEST_F(McpHttpServerTest, ClientStopEndsTheSessionOnAnLlmqoreServer)
     delete serverTransport;
 }
 
+TEST_F(McpHttpServerTest, LatestSpecLogsTheTextOfABrokenAnswerOnlyWhenTheHostTurnsTheWireLogOn)
+{
+    FakeHttpTransport http;
+
+    HttpTransportConfig cfg;
+    cfg.endpoint = QUrl("http://mcp.local/mcp");
+    McpStreamableHttpTransport transport(cfg, &http);
+    transport.start();
+
+    const QByteArray broken
+        = R"({"jsonrpc":"2.0","id":1,"result":{"score":NaN,"text":"private notes"}})";
+    const auto answerInABodyAndInAnEvent = [&]() {
+        transport.send(jsonRpcRequest(1, "tools/call"));
+        http.respondToLastStream(200, broken);
+        transport.send(jsonRpcRequest(2, "tools/call"));
+        http.lastStream()->sendAll("data: " + broken + "\n\n");
+        spin();
+    };
+    const QString size = QString("%1 bytes").arg(broken.size());
+
+    {
+        const QtMessageCapture capture;
+        answerInABodyAndInAnEvent();
+        EXPECT_EQ(capture.warnings().filter(size).size(), 2)
+            << capture.warnings().join('\n').toStdString();
+        EXPECT_TRUE(capture.messages().filter("private notes").isEmpty())
+            << capture.messages().join('\n').toStdString();
+    }
+
+    const auto wireLog = turnWireLogOn();
+    const QtMessageCapture capture;
+    answerInABodyAndInAnEvent();
+    EXPECT_EQ(capture.messages().filter("llmqore.rpc.wire: <-- " + broken).size(), 2)
+        << capture.messages().join('\n').toStdString();
+    EXPECT_TRUE(capture.warnings().filter("private notes").isEmpty());
+}
+
 TEST_F(McpHttpServerTest, NewSessionRestoresTheDefaultLogLevel)
 {
     ServerUnderTest http;

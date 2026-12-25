@@ -83,6 +83,7 @@ target_sources(LLMQore PRIVATE
     ${PROJECT_SOURCE_DIR}/include/LLMQore/RpcNdJsonCodec.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcLineFramer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcNdJsonCodec.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/rpc/WireLog.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcTransport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/JsonRpcSession.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/rpc/RpcStdioClientTransport.cpp

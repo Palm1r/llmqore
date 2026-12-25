@@ -327,7 +327,8 @@ struct McpStreamableHttpTransport::Impl
             return;
         }
         qCWarning(llmMcpLog).noquote()
-            << QString("Non-object JSON response: %1").arg(QString::fromUtf8(response.body));
+            << QString("Response is not a JSON object: %1 bytes").arg(response.body.size());
+        Rpc::logWire("<--", response.body);
         emit q->errorOccurred(QStringLiteral("Invalid JSON response body"));
     }
 

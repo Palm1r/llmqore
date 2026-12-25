@@ -18,6 +18,8 @@
 #include <LLMQore/McpHttpTransport.hpp>
 #include <LLMQore/SSEEvent.hpp>
 
+#include "rpc/WireLog.hpp"
+
 namespace LLMQore::Mcp {
 
 inline LLMQore::HttpTransport *resolveHttpTransport(
@@ -95,7 +97,8 @@ inline QJsonObject jsonRpcMessageIn(const SSEEvent &event)
     if (error.error == QJsonParseError::NoError && doc.isObject())
         return doc.object();
     qCWarning(llmMcpLog).noquote()
-        << QString("SSE: cannot parse data as JSON: %1").arg(QString::fromUtf8(event.data));
+        << QString("SSE: data is not a JSON object: %1 bytes").arg(event.data.size());
+    Rpc::logWire("<--", event.data);
     return {};
 }
 

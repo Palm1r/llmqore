@@ -7,6 +7,8 @@
 
 #include <LLMQore/Log.hpp>
 
+#include "WireLog.hpp"
+
 namespace LLMQore::Rpc {
 
 QByteArray NdJsonCodec::encode(const QJsonObject &message)
@@ -24,7 +26,8 @@ QList<QJsonObject> NdJsonCodec::decode(const QByteArray &data)
         const QJsonDocument doc = QJsonDocument::fromJson(line, &error);
         if (error.error != QJsonParseError::NoError || !doc.isObject()) {
             qCWarning(llmRpcLog).noquote()
-                << QString("Dropping invalid JSON line: %1").arg(QString::fromUtf8(line));
+                << QString("Dropping a line that is not a JSON object: %1 bytes").arg(line.size());
+            logWire("<--", line);
             continue;
         }
         messages.append(doc.object());
