@@ -139,6 +139,23 @@ private:
     QFuture<ToolResult> m_future;
 };
 
+class ThrowsBeforeFutureTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    using BaseTool::BaseTool;
+
+    QString id() const override { return "throws_before_future_tool"; }
+    QString displayName() const override { return "Throws Before Future Tool"; }
+    QString description() const override { return "Rejects its input before it returns a future"; }
+    QJsonObject parametersSchema() const override { return {}; }
+
+    QFuture<ToolResult> executeAsync(const QJsonObject &) override
+    {
+        throw ToolInvalidArgument("the path is missing");
+    }
+};
+
 class ToolHandlerTest : public ::testing::Test
 {
 protected:
@@ -278,6 +295,24 @@ TEST_F(ToolHandlerTest, FutureFinishedWithoutResultFails)
     EXPECT_EQ(failedSpy.count(), 1);
     EXPECT_EQ(completedSpy.count(), 0);
     EXPECT_FALSE(failedSpy[0][2].toString().isEmpty());
+}
+
+TEST_F(ToolHandlerTest, ExceptionBeforeTheFutureFails)
+{
+    ToolHandler handler;
+    ThrowsBeforeFutureTool tool;
+    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
+    QSignalSpy failedSpy(&handler, &ToolHandler::toolFailed);
+
+    handler.executeToolAsync("req-1", "tool-1", &tool, {});
+
+    ASSERT_TRUE(failedSpy.wait(3000));
+    EXPECT_EQ(failedSpy.count(), 1);
+    EXPECT_EQ(completedSpy.count(), 0);
+
+    EXPECT_EQ(failedSpy[0][0].toString(), "req-1");
+    EXPECT_EQ(failedSpy[0][1].toString(), "tool-1");
+    EXPECT_EQ(failedSpy[0][2].toString(), "the path is missing");
 }
 
 TEST_F(ToolHandlerTest, ExecuteNullTool)

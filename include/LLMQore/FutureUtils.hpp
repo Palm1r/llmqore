@@ -82,6 +82,17 @@ struct FutureValue<QFuture<T>>
 template<typename T>
 struct IsQFuture<QFuture<T>> : std::true_type {};
 
+template<typename F>
+[[nodiscard]] auto futureFrom(F &&call) -> std::invoke_result_t<F>
+{
+    try {
+        return std::forward<F>(call)();
+    } catch (...) {
+        return LLMQore::failedFuture<typename FutureValue<std::invoke_result_t<F>>::type>(
+            std::current_exception());
+    }
+}
+
 template<typename T>
 T futureResultOrRethrow(const QFuture<T> &future)
 {
