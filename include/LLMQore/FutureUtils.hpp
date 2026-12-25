@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -193,6 +194,10 @@ void resolveFailure(
         if (invokeFailureHandler(promise, fn, e))
             return;
     } catch (const std::exception &e) {
+        if (invokeFailureHandler(promise, fn, e))
+            return;
+    } catch (...) {
+        const std::exception &e = std::runtime_error("unknown exception");
         if (invokeFailureHandler(promise, fn, e))
             return;
     }

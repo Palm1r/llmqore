@@ -60,7 +60,7 @@ QFuture<QJsonValue> collectListFromProviders(
     QList<QFuture<QList<Item>>> futures;
     for (const auto &providerPtr : providers) {
         if (Provider *p = providerPtr.data())
-            futures.append(runFn(p));
+            futures.append(LLMQore::detail::futureFrom([&runFn, p]() { return runFn(p); }));
     }
 
     if (futures.isEmpty())
@@ -129,7 +129,8 @@ void tryEachAdvance(std::shared_ptr<TryEachState<Provider, T>> s)
     Provider *provider = s->providers.at(s->index).data();
     ++s->index;
 
-    (void)LLMQore::compat(s->runFn(provider))
+    const auto future = LLMQore::detail::futureFrom([&s, provider]() { return s->runFn(provider); });
+    (void)LLMQore::compat(future)
         .then(s->ctx, [s](const T &value) {
             if (auto json = s->extract(value)) {
                 s->promise->addResult(std::move(*json));
@@ -267,7 +268,9 @@ void McpServer::installHandlers()
                     Rpc::ErrorCode::InvalidParams, QString("Tool not found: %1").arg(name)));
             }
 
-            return LLMQore::compat(tool->executeAsync(args))
+            const auto future = LLMQore::detail::futureFrom(
+                [tool, &args]() { return tool->executeAsync(args); });
+            return LLMQore::compat(future)
                 .then(this, [](const LLMQore::ToolResult &result) {
                     return QJsonValue(result.toJson());
                 })
@@ -394,7 +397,8 @@ void McpServer::installHandlers()
                 QList<QFuture<CompletionResult>> futures;
                 for (const auto &providerPtr : providers) {
                     if (auto *p = providerPtr.data())
-                        futures.append(runFn(p));
+                        futures.append(
+                            LLMQore::detail::futureFrom([&runFn, p]() { return runFn(p); }));
                 }
                 if (futures.isEmpty())
                     return LLMQore::readyFuture<QJsonValue>(CompletionResult{}.toJson());
