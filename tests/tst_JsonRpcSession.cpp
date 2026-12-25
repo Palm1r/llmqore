@@ -776,3 +776,26 @@ TEST_F(JsonRpcSessionTest, ProgressReachesTheHandlerRegisteredForTheRequest)
 
     EXPECT_EQ(seen, QList<double>{1.0});
 }
+
+TEST_F(JsonRpcSessionTest, MessageContentIsLoggedOnlyWhenTheHostTurnsTheWireLogOn)
+{
+    SessionPair pair;
+    pair.remote->setRequestHandler("session/new", [](const QJsonObject &params) {
+        return readyFuture<QJsonValue>(params);
+    });
+    const QJsonObject params{{"Authorization", "Bearer example-token"}};
+
+    {
+        const QtMessageCapture capture;
+        waitForFuture(pair.local->sendRequest("session/new", params));
+        EXPECT_TRUE(capture.messages().filter("example-token").isEmpty())
+            << capture.messages().join('\n').toStdString();
+    }
+
+    const auto wireLog = turnWireLogOn();
+    const QtMessageCapture capture;
+    waitForFuture(pair.local->sendRequest("session/new", params));
+    EXPECT_TRUE(capture.messages().contains(
+        R"(llmqore.rpc.wire: --> {"id":"2","jsonrpc":"2.0","method":"session/new","params":{"Authorization":"Bearer example-token"}})"))
+        << capture.messages().join('\n').toStdString();
+}

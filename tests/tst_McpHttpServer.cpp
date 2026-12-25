@@ -113,32 +113,6 @@ void fireListenRetry(const QObject &transport)
     spin();
 }
 
-class QtWarningCapture
-{
-public:
-    QtWarningCapture()
-        : m_previous(qInstallMessageHandler(&QtWarningCapture::record))
-    {
-        s_warnings.clear();
-    }
-    ~QtWarningCapture() { qInstallMessageHandler(m_previous); }
-
-    QtWarningCapture(const QtWarningCapture &) = delete;
-    QtWarningCapture &operator=(const QtWarningCapture &) = delete;
-
-    QStringList warnings() const { return s_warnings; }
-
-private:
-    static void record(QtMsgType type, const QMessageLogContext &, const QString &message)
-    {
-        if (type == QtWarningMsg)
-            s_warnings.append(message);
-    }
-
-    static inline QStringList s_warnings;
-    QtMessageHandler m_previous = nullptr;
-};
-
 // Minimal tool so we have something for the HTTP loopback to exercise.
 class EchoTool : public BaseTool
 {
@@ -299,7 +273,7 @@ TEST_F(McpHttpServerTest, LegacySpecReportsAStreamTheHttpTransportOpensNoStreamF
     cfg.endpoint = QUrl("http://mcp.local/sse");
     McpSseHttpTransport transport(cfg, &http);
 
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     QSignalSpy errors(&transport, &Rpc::Transport::errorOccurred);
     transport.start();
 
@@ -550,7 +524,7 @@ TEST_F(McpHttpServerTest, LegacySpecClosesItsStreamWithoutQtWarnings)
     cfg.endpoint = QUrl("http://mcp.local/sse");
     McpSseHttpTransport transport(cfg, &http);
 
-    const QtWarningCapture capture;
+    const QtMessageCapture capture;
 
     transport.start();
     http.lastStream()->sendFinished();
@@ -1406,7 +1380,7 @@ TEST_F(McpHttpServerTest, LatestSpecReportsAListenOutageOnceUntilItRecovers)
     ASSERT_TRUE(openSession(transport, http));
 
     QSignalSpy errors(&transport, &Rpc::Transport::errorOccurred);
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     for (int attempt = 0; attempt < 7; ++attempt) {
         http.failLastStream("Connection refused", QNetworkReply::ConnectionRefusedError);
         fireListenRetry(transport);
@@ -1459,7 +1433,7 @@ TEST_F(McpHttpServerTest, LatestSpecRetriesAListenStreamTheServerRefusesForNow)
         fireListenRetry(transport);
         ASSERT_EQ(http.streamCount(), 3);
 
-        QtWarningCapture capture;
+        QtMessageCapture capture;
         http.respondToLastStream(status, "busy", {{"Content-Type", "text/plain"}});
 
         ASSERT_TRUE(listenRetryTimer(transport));
@@ -1719,7 +1693,7 @@ TEST_F(McpHttpServerTest, LatestSpecFailsARequestTheHttpTransportOpensNoStreamFo
     McpStreamableHttpTransport transport(cfg, &http);
     transport.start();
 
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     QSignalSpy failed(&transport, &Rpc::Transport::sendFailed);
     transport.send(jsonRpcRequest(1, "tools/call"));
 
@@ -1740,7 +1714,7 @@ TEST_F(McpHttpServerTest, LatestSpecRetriesAListenStreamTheHttpTransportOpensNoS
     transport.start();
     transport.send(jsonRpcRequest(1, "initialize"));
 
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     http.respondToLastStream(200, compact(initializeReply(1)), sessionHeaders("sess-42"));
     spin();
 
@@ -2170,7 +2144,7 @@ TEST_F(McpHttpServerTest, EachHttpTransportWarnsOnceAboutTheProtocolHeadersItIgn
     cfg.headers = headersImpersonatingTheProtocol();
 
     {
-        QtWarningCapture capture;
+        QtMessageCapture capture;
         McpStreamableHttpTransport transport(cfg, &http);
         ASSERT_TRUE(openSession(transport, http));
         transport.send(jsonRpcRequest(2, "tools/list"));
@@ -2183,7 +2157,7 @@ TEST_F(McpHttpServerTest, EachHttpTransportWarnsOnceAboutTheProtocolHeadersItIgn
         EXPECT_FALSE(warning.contains(QLatin1String("Authorization")));
     }
     {
-        QtWarningCapture capture;
+        QtMessageCapture capture;
         McpSseHttpTransport transport(cfg, &http);
         transport.start();
         http.lastStream()->sendChunk("event: endpoint\ndata: /messages\n\n");
@@ -2193,7 +2167,7 @@ TEST_F(McpHttpServerTest, EachHttpTransportWarnsOnceAboutTheProtocolHeadersItIgn
     }
     {
         cfg.headers = {{"Authorization", "Bearer secret"}, {"X-Tenant", "acme"}};
-        QtWarningCapture capture;
+        QtMessageCapture capture;
         McpStreamableHttpTransport streamable(cfg, &http);
         McpSseHttpTransport sse(cfg, &http);
         EXPECT_TRUE(capture.warnings().isEmpty()) << capture.warnings().join('\n').toStdString();
@@ -2220,7 +2194,7 @@ TEST_F(McpHttpServerTest, LatestSpecDropsTheStreamOfAnAbandonedRequest)
     QSignalSpy messages(&transport, &Rpc::Transport::messageReceived);
     QSignalSpy failed(&transport, &Rpc::Transport::sendFailed);
     QSignalSpy errors(&transport, &Rpc::Transport::errorOccurred);
-    QtWarningCapture capture;
+    QtMessageCapture capture;
 
     transport.abandon(QStringLiteral("2"));
     spin();
@@ -2416,7 +2390,7 @@ TEST_F(McpHttpServerTest, LatestSpecIgnoresARefusedDelete)
     ASSERT_TRUE(openSession(transport, http));
 
     QSignalSpy errors(&transport, &Rpc::Transport::errorOccurred);
-    QtWarningCapture capture;
+    QtMessageCapture capture;
 
     transport.stop();
     ASSERT_EQ(http.bufferedCount(), 1);
@@ -3053,7 +3027,7 @@ TEST_F(McpHttpServerTest, AbortingARefusedListenStreamDoesNotEmitWarnings)
     ASSERT_TRUE(server.transport.isOpen());
 
     QNetworkRequest request(server.endpoint());
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     auto *stream = server.http.openStream(request, QByteArrayView("GET"));
     ASSERT_NE(stream, nullptr);
     QSignalSpy finished(stream, &HttpStream::finished);
@@ -3093,7 +3067,7 @@ TEST_F(McpHttpServerTest, ClientStopEndsTheSessionOnAnLlmqoreServer)
     waitForFuture(client.connectAndInitialize(std::chrono::seconds(5)));
     ASSERT_EQ(clientTransport->sessionId(), session);
 
-    QtWarningCapture capture;
+    QtMessageCapture capture;
     clientTransport->stop();
     for (int i = 0; i < 100 && serverTransport->sessionId() == session; ++i)
         pumpEventLoop(std::chrono::milliseconds(20));
