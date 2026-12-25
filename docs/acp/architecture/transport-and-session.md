@@ -11,7 +11,8 @@ JSON-RPC dispatcher: `sendRequest`/`sendNotification`, request/notification hand
 maps, a pending-request table with timeouts, and `sendResponse`/`sendError`. It also
 carries the `notifications/cancelled` / `notifications/progress` handlers and the
 `_meta.progressToken` convention — generic JSON-RPC patterns that MCP standardised
-and an ACP agent simply never triggers.
+and an ACP agent simply never triggers. The messages of both protocols go to one
+logging category, which is off by default: see [Logging](../../integration.md#logging).
 
 [`Rpc::Transport`](../../../include/LLMQore/RpcTransport.hpp) is fully
 protocol-agnostic: `start/stop/isOpen/send(QJsonObject)` plus `messageReceived`,

@@ -7,6 +7,8 @@
 
 #include <LLMQore/RpcNdJsonCodec.hpp>
 
+#include "TestHelpers.hpp"
+
 using namespace LLMQore;
 
 TEST(RpcNdJsonCodecTest, EncodeIsOneCompactLine)
@@ -99,4 +101,29 @@ TEST(RpcNdJsonCodecTest, ClearDropsThePartialLine)
     codec.clear();
     EXPECT_FALSE(codec.hasIncompleteData());
     EXPECT_TRUE(codec.decode("1}\n").isEmpty()) << "the leftover must not resurrect";
+}
+
+TEST(RpcNdJsonCodecTest, TheTextOfAMalformedLineIsLoggedOnlyWhenTheHostTurnsTheWireLogOn)
+{
+    const QByteArray line
+        = R"({"jsonrpc":"2.0","id":1,"result":{"score":NaN,"text":"private notes"}})";
+    const QByteArray longLine = line + QByteArray(10000, 'x');
+    Rpc::NdJsonCodec codec;
+
+    {
+        const QtMessageCapture capture;
+        codec.decode(line + '\n');
+        ASSERT_EQ(capture.messages().size(), 1);
+        EXPECT_TRUE(capture.warnings().value(0).contains(QString("%1 bytes").arg(line.size())));
+        EXPECT_FALSE(capture.messages().constFirst().contains("private notes"));
+    }
+
+    const auto wireLog = turnWireLogOn();
+    const QtMessageCapture capture;
+    codec.decode(line + '\n' + longLine + '\n');
+    const QStringList wire = capture.messages().filter("llmqore.rpc.wire: ");
+    ASSERT_EQ(wire.size(), 2);
+    EXPECT_EQ(wire.at(0), QString("llmqore.rpc.wire: <-- " + line));
+    EXPECT_EQ(wire.at(1), QString("llmqore.rpc.wire: <-- " + longLine.left(8192) + "... (truncated)"));
+    EXPECT_TRUE(capture.warnings().filter("private notes").isEmpty());
 }

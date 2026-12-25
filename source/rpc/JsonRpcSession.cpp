@@ -7,8 +7,9 @@
 #include <LLMQore/RpcExceptions.hpp>
 
 #include <QFutureWatcher>
-#include <QJsonDocument>
 #include <QTimer>
+
+#include "WireLog.hpp"
 
 namespace LLMQore::Rpc {
 
@@ -62,17 +63,6 @@ ErrorAnswer errorAnswerFor(std::exception_ptr exception)
     } catch (...) {
         return {Rpc::ErrorCode::InternalError, QStringLiteral("Unknown exception"), {}};
     }
-}
-
-void logWire(const char *direction, const QJsonObject &message)
-{
-    if (!llmRpcWireLog().isDebugEnabled())
-        return;
-    QByteArray json = QJsonDocument(message).toJson(QJsonDocument::Compact);
-    constexpr int kMaxWireLogBytes = 8192;
-    if (json.size() > kMaxWireLogBytes)
-        json = json.left(kMaxWireLogBytes) + "... (truncated)";
-    qCDebug(llmRpcWireLog).noquote() << direction << QString::fromUtf8(json);
 }
 
 } // namespace

@@ -290,7 +290,7 @@ Tools from all upstream servers appear as a flat list in either mode. Tool names
 - **Auto-reconnect** — on `McpClient::disconnected` the upstream's tools are de-registered and `connectAndInitialize` + `tools/list` are retried with exponential backoff (1s → 30s). On success the tools are registered again.
 - **Graceful shutdown** — on `Ctrl+C` (SIGINT) the bridge stops the serving transport, cancels pending reconnects, and sends MCP `shutdown` to each upstream (which terminates stdio child processes).
 - **Tool changes** — each upstream's `notifications/tools/list_changed` triggers a re-sync: old tools are removed, the fresh list is fetched and re-registered.
-- **Logs on stderr** — in stdio mode stdout is reserved for MCP frames; all bridge logs (`llmqore.mcp`, qInfo/qWarning) go to stderr.
+- **Logs on stderr** — in stdio mode stdout is reserved for MCP frames; all bridge logs (the `llmqore` categories, qInfo/qWarning) go to stderr. The MCP messages themselves are logged only if you [turn that on](integration.md#logging).
 
 ## Current limitations
 
