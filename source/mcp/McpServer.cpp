@@ -83,7 +83,8 @@ QFuture<QJsonValue> collectListFromProviders(
         QObject::connect(watcher, &QFutureWatcher<QList<Item>>::finished, watcher,
                          [state, watcher, resultKey]() {
                              try {
-                                 const QList<Item> list = watcher->future().result();
+                                 const QList<Item> list = LLMQore::detail::futureResultOrRethrow(
+                                     watcher->future());
                                  for (const Item &item : list)
                                      state->merged.append(item.toJson());
                              } catch (...) {
@@ -415,7 +416,9 @@ void McpServer::installHandlers()
                     QObject::connect(watcher, &QFutureWatcher<CompletionResult>::finished, watcher,
                                      [state, watcher]() {
                                          try {
-                                             const CompletionResult r = watcher->future().result();
+                                             const CompletionResult r
+                                                 = LLMQore::detail::futureResultOrRethrow(
+                                                     watcher->future());
                                              for (const QString &v : r.values)
                                                  state->merged.values.append(v);
                                              if (r.hasMore)

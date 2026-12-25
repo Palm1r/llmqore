@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "ToolHandler.hpp"
+#include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/ToolExceptions.hpp>
 
 #include <QFutureInterface>
@@ -98,7 +99,7 @@ void ToolHandler::onToolExecutionFinished(const ExecutionKey &key)
     auto *execution = m_activeExecutions.take(key);
 
     try {
-        ToolResult result = execution->watcher->result();
+        const ToolResult result = detail::futureResultOrRethrow(execution->watcher->future());
         if (result.isError) {
             QString errorText = result.asText();
             if (errorText.isEmpty())

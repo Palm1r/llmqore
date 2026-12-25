@@ -286,6 +286,20 @@ public:
     }
 };
 
+class UnansweringPromptProvider : public BasePromptProvider
+{
+    Q_OBJECT
+public:
+    using BasePromptProvider::BasePromptProvider;
+    QFuture<QList<PromptInfo>> listPrompts() override { return {}; }
+    QFuture<PromptGetResult> getPrompt(const QString &, const QJsonObject &) override { return {}; }
+    QFuture<CompletionResult> completeArgument(
+        const QString &, const QString &, const QString &, const QJsonObject &) override
+    {
+        return {};
+    }
+};
+
 class FakeSamplingClient : public BaseClient
 {
     Q_OBJECT
@@ -957,6 +971,18 @@ TEST_F(McpLoopbackTest, PromptsListAndGet)
     delete clientTransport;
 }
 
+TEST_F(McpLoopbackTest, ListPromptsSkipsAProviderThatGivesNoResult)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new UnansweringPromptProvider(pair.server));
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    pair.initialize();
+
+    const QList<PromptInfo> prompts = waitForFuture(pair.client->listPrompts());
+    ASSERT_EQ(prompts.size(), 1);
+    EXPECT_EQ(prompts.first().name, "greet");
+}
+
 TEST_F(McpLoopbackTest, CompletionCapabilityAdvertisedWithProviders)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
@@ -1002,6 +1028,22 @@ TEST_F(McpLoopbackTest, CompletionForPromptArgumentReturnsFilteredSuggestions)
 
     delete serverTransport;
     delete clientTransport;
+}
+
+TEST_F(McpLoopbackTest, CompletionSkipsAProviderThatGivesNoResult)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new UnansweringPromptProvider(pair.server));
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    pair.initialize();
+
+    CompletionReference ref;
+    ref.type = "ref/prompt";
+    ref.name = "greet";
+
+    const CompletionResult result = waitForFuture(pair.client->complete(ref, "name", "a"));
+    ASSERT_EQ(result.values.size(), 1);
+    EXPECT_EQ(result.values.first(), "alice");
 }
 
 TEST_F(McpLoopbackTest, CompletionForResourceTemplatePlaceholder)
