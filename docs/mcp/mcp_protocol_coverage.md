@@ -253,10 +253,10 @@ so a broken completer never crashes the calling client's UI.
 | Standard log levels (debug/info/notice/warning/error/critical/alert/emergency) | ✅ Constants in `LLMQore::Mcp::LogLevel` namespace. |
 | Tests | ✅ `McpLoopbackTest.SetLogLevelIsRecordedOnServer`, `LogMessageNotificationFromServerToClient`, `LogMessagesBelowTheRequestedLevelAreNotSent`, `LogMessagesWithUnknownLevelsAreDropped`, `SetLogLevelRejectsALevelOutsideTheSpecification`, `McpHttpServerTest.NewSessionRestoresTheDefaultLogLevel` |
 
-Note: Qt's `QLoggingCategory` system (`llmMcpLog`, enable with
-`QT_LOGGING_RULES="llmqore.mcp*=true"`) remains the primary debug/diagnostic channel
+Note: Qt's `QLoggingCategory` system remains the primary debug/diagnostic channel
 for library internals; the MCP logging channel is for application-level logs that
-the host wants to expose to the connected client.
+the host wants to expose to the connected client. [Logging](../integration.md#logging)
+describes the categories and how to see the messages themselves.
 
 ---
 

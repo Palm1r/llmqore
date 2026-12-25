@@ -142,3 +142,24 @@ way.
 | `LLMQORE_BUILD_MCP_BRIDGE` | on when top-level | build the `mcp-bridge` CLI |
 | `LLMQORE_BUILD_INTEGRATION_TESTS` | off | build tests that need live credentials |
 | `BUILD_SHARED_LIBS` | CMake default | static build defines `LLMQORE_STATIC_LIB` for consumers |
+
+## Logging
+
+LLMQore logs through Qt logging categories whose names start with `llmqore`.
+All of them are on by default except `llmqore.rpc.wire`, which prints the JSON-RPC
+messages your application exchanges with MCP servers, MCP clients and ACP agents. To
+debug a connection, turn it on:
+
+```sh
+export QT_LOGGING_RULES="llmqore.rpc.wire.debug=true"
+```
+
+**Its output can contain access tokens and personal data**, such as prompts, file
+contents and tool results. Check it before you share it. Wide rules such as
+`llmqore.*=true` and `*.debug=true` turn this category on too.
+
+In this log, each message is cut at 8192 bytes. A warning about a received message
+that is not a JSON object gives only its size; the text goes to `llmqore.rpc.wire`.
+
+The other categories don't print whole messages, but they can still show private data,
+for example in the command line or stderr of a child process or in an error text.

@@ -105,7 +105,7 @@ docs/
 │   ├── tools.md
 │   └── networking.md
 ├── quick-start.md                ← usage walk-through
-├── integration.md                ← CMake integration
+├── integration.md                ← CMake integration, logging
 ├── mcp/
 │   ├── architecture.md           ← MCP-specific architecture entry
 │   ├── architecture/             ← MCP-specific architecture notes
