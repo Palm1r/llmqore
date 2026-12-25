@@ -3,6 +3,7 @@
 
 #include <LLMQore/JsonRpcSession.hpp>
 
+#include <LLMQore/FutureUtils.hpp>
 #include <LLMQore/Log.hpp>
 #include <LLMQore/RpcExceptions.hpp>
 
@@ -447,7 +448,8 @@ void JsonRpcSession::dispatchRequest(const QJsonObject &message)
                 return;
 
             try {
-                guard->sendResponse(idValue, watcher->result());
+                guard->sendResponse(
+                    idValue, LLMQore::detail::futureResultOrRethrow(watcher->future()));
             } catch (...) {
                 const ErrorAnswer answer = errorAnswerFor(std::current_exception());
                 guard->sendError(idValue, answer.code, answer.message, answer.data);

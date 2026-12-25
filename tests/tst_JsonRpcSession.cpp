@@ -751,6 +751,18 @@ TEST_F(JsonRpcSessionTest, AFailingFutureBecomesAnErrorResponse)
     EXPECT_TRUE(error.contains(QStringLiteral("it broke"))) << qPrintable(error);
 }
 
+TEST_F(JsonRpcSessionTest, AFutureWithoutAResultBecomesAnErrorResponse)
+{
+    SessionPair pair;
+    pair.remote->setRequestHandler(QStringLiteral("dropped"), [](const QJsonObject &) {
+        return QFuture<QJsonValue>();
+    });
+
+    const QString error = failureOf(pair.local->sendRequest(QStringLiteral("dropped")));
+    EXPECT_TRUE(error.contains(QString::number(Rpc::ErrorCode::InternalError)))
+        << qPrintable(error);
+}
+
 TEST_F(JsonRpcSessionTest, ProgressReachesTheHandlerRegisteredForTheRequest)
 {
     SessionPair pair;
