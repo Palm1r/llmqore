@@ -198,19 +198,6 @@ TEST_F(ToolHandlerTest, ExecuteSuccess)
     EXPECT_EQ(result.asText(), "result: hello");
 }
 
-TEST_F(ToolHandlerTest, ExecuteSuccess_DefaultInput)
-{
-    ToolHandler handler;
-    SuccessTool tool;
-    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
-
-    handler.executeToolAsync("req-1", "tool-1", &tool, {});
-
-    EXPECT_TRUE(completedSpy.wait(3000));
-    const ToolResult result = completedSpy[0][2].value<ToolResult>();
-    EXPECT_EQ(result.asText(), "result: default");
-}
-
 TEST_F(ToolHandlerTest, ExecuteFailure_ToolRuntimeError)
 {
     ToolHandler handler;

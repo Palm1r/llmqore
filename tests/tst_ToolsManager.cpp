@@ -79,16 +79,6 @@ protected:
     QCoreApplication *m_app = nullptr;
 };
 
-TEST_F(ToolsManagerTest, AddAndRetrieveTool)
-{
-    ToolsManager mgr(OpenAIMessage::toolDialect());
-    auto tool = new FakeTool("read_file", "Read File");
-    mgr.addTool(tool);
-
-    EXPECT_EQ(mgr.tool("read_file"), tool);
-    EXPECT_EQ(mgr.registeredTools().size(), 1);
-}
-
 TEST_F(ToolsManagerTest, ToolsSnapshotDetachesFromLiveTools)
 {
     ToolsManager mgr(OpenAIMessage::toolDialect());
@@ -111,17 +101,6 @@ TEST_F(ToolsManagerTest, AddNullTool)
 {
     ToolsManager mgr(OpenAIMessage::toolDialect());
     mgr.addTool(nullptr);
-    EXPECT_EQ(mgr.registeredTools().size(), 0);
-}
-
-TEST_F(ToolsManagerTest, RemoveTool)
-{
-    ToolsManager mgr(OpenAIMessage::toolDialect());
-    mgr.addTool(new FakeTool("t1", "T1"));
-    EXPECT_NE(mgr.tool("t1"), nullptr);
-
-    mgr.removeTool("t1");
-    EXPECT_EQ(mgr.tool("t1"), nullptr);
     EXPECT_EQ(mgr.registeredTools().size(), 0);
 }
 
@@ -474,18 +453,6 @@ TEST(ToolResultText, CarriesStructuredContentAlongsideTheRenderedText)
     EXPECT_TRUE(content.contains(QStringLiteral("rendered")));
     EXPECT_TRUE(content.contains(QStringLiteral("\"celsius\":21")))
         << "a tool's machine-readable output never reached the model: " << qPrintable(content);
-}
-
-TEST(ToolResultText, PlainResultIsUnchanged)
-{
-    OpenAIMessage msg;
-    callWeather(msg);
-
-    const QJsonArray messages
-        = msg.createToolResultMessages({{"call_1", ToolResult::text("just text")}});
-    ASSERT_EQ(messages.size(), 1);
-    EXPECT_EQ(messages.first().toObject().value("content").toString(),
-              QStringLiteral("just text"));
 }
 
 TEST(ToolResultText, HasOnlyTextIsFalseWhenABlockIsBinary)

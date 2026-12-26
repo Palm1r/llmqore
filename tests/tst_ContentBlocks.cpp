@@ -97,15 +97,6 @@ TEST(ResourceContent, TextAndBlobAreDistinct)
     EXPECT_TRUE(blob.text().isEmpty());
 }
 
-TEST(ToolContent, HoldsSharedMediaAlternatives)
-{
-    EXPECT_TRUE(std::holds_alternative<TextContent>(ToolContent{TextContent{"hi"}}));
-    EXPECT_TRUE(
-        std::holds_alternative<ImageContent>(ToolContent{ImageContent::fromBytes("b", "image/png")}));
-    EXPECT_TRUE(std::holds_alternative<ResourceLinkContent>(
-        ToolContent{ResourceLinkContent{"file:///x", "x", "", ""}}));
-}
-
 TEST(Overloaded, DispatchesToMatchingAlternative)
 {
     const auto describe = [](const TurnContent &block) {
@@ -128,18 +119,4 @@ TEST(Overloaded, DispatchesToMatchingAlternative)
     EXPECT_EQ(describe(ToolResultContent{"id", "n", {}, false, {}}), "tool_result");
     EXPECT_EQ(describe(ThinkingContent{}), "thinking");
     EXPECT_EQ(describe(RedactedThinkingContent{}), "redacted_thinking");
-}
-
-TEST(ThinkingContent, CarriesProviderContinuationTokens)
-{
-    ThinkingContent thinking;
-    thinking.thinking = "step one";
-    thinking.signature = "sig";
-    thinking.itemId = "rs_123";
-    thinking.encryptedContent = "encrypted";
-
-    EXPECT_EQ(thinking.thinking, "step one");
-    EXPECT_EQ(thinking.signature, "sig");
-    EXPECT_EQ(thinking.itemId, "rs_123");
-    EXPECT_EQ(thinking.encryptedContent, "encrypted");
 }

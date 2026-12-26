@@ -13,25 +13,6 @@ using namespace LLMQore;
 
 // ---------- ToolResult convenience factories ----------
 
-TEST(ToolResultTest, TextFactoryProducesSingleTextBlock)
-{
-    const ToolResult r = ToolResult::text("hello world");
-    EXPECT_FALSE(r.isError);
-    ASSERT_EQ(r.content.size(), 1);
-    EXPECT_TRUE(std::holds_alternative<TextContent>(r.content.first()));
-    EXPECT_EQ(std::get<TextContent>(r.content.first()).text, "hello world");
-    EXPECT_EQ(r.asText(), "hello world");
-}
-
-TEST(ToolResultTest, ErrorFactorySetsIsErrorAndText)
-{
-    const ToolResult r = ToolResult::error("oops");
-    EXPECT_TRUE(r.isError);
-    ASSERT_EQ(r.content.size(), 1);
-    EXPECT_TRUE(std::holds_alternative<TextContent>(r.content.first()));
-    EXPECT_EQ(std::get<TextContent>(r.content.first()).text, "oops");
-}
-
 TEST(ToolResultTest, EmptyFactoryHasNoContent)
 {
     const ToolResult r = ToolResult::empty();

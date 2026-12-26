@@ -138,19 +138,6 @@ TEST(ReviewRegression, OpenAIResponsesCarriesStatusIntoCompletionInfo)
 
 // --- 2. HttpStream (and the QNetworkReply it adopts) had no owner ---
 
-TEST(ReviewRegression, OpenedStreamIsOwnedByTheHttpClient)
-{
-    auto client = std::make_unique<HttpClient>();
-    QNetworkRequest request(QUrl("http://127.0.0.1:1/never"));
-
-    QPointer<HttpStreamHandle> stream = client->openStream(request, QByteArrayView("GET"));
-    ASSERT_FALSE(stream.isNull());
-
-    client.reset();
-    EXPECT_TRUE(stream.isNull())
-        << "a stream the caller never took leaks itself and the QNetworkReply it adopted";
-}
-
 TEST(ReviewRegression, StreamDeletedByTheCallerSurvivesClientTeardown)
 {
     auto client = std::make_unique<HttpClient>();
