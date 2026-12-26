@@ -139,7 +139,9 @@ void McpClient::installHandlers()
             if (!m_rootsProvider)
                 return LLMQore::readyFuture<QJsonValue>(QJsonObject{{"roots", QJsonArray{}}});
 
-            return LLMQore::compat(m_rootsProvider->listRoots())
+            const auto future = LLMQore::detail::futureFrom(
+                [this]() { return m_rootsProvider->listRoots(); });
+            return LLMQore::compat(future)
                 .then(this, [](const QList<Root> &list) {
                     QJsonArray arr;
                     for (const Root &r : list)

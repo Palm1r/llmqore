@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
+
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFutureWatcher>
@@ -33,6 +35,7 @@
 #include "clients/openai/OpenAIMessage.hpp"
 #include "LoopbackHarness.hpp"
 #include "TestHelpers.hpp"
+#include <LLMQore/ToolExceptions.hpp>
 #include <LLMQore/ToolRegistry.hpp>
 #include <LLMQore/ToolsManager.hpp>
 
@@ -298,6 +301,66 @@ public:
     {
         return {};
     }
+};
+
+class ReadFileTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    using BaseTool::BaseTool;
+    QString id() const override { return "read_file"; }
+    QString displayName() const override { return "Read File"; }
+    QString description() const override { return "Throws before it returns a future"; }
+    QJsonObject parametersSchema() const override { return {{"type", "object"}}; }
+    QFuture<LLMQore::ToolResult> executeAsync(const QJsonObject &input) override
+    {
+        if (!input.contains("path"))
+            throw ToolInvalidArgument("the path is missing");
+        throw QString("No such file or directory");
+    }
+};
+
+class ThrowingPromptProvider : public BasePromptProvider
+{
+    Q_OBJECT
+public:
+    using BasePromptProvider::BasePromptProvider;
+    QFuture<QList<PromptInfo>> listPrompts() override
+    {
+        throw std::runtime_error("the prompt folder is gone");
+    }
+    QFuture<PromptGetResult> getPrompt(const QString &, const QJsonObject &) override
+    {
+        throw Rpc::RemoteError(Rpc::ErrorCode::InternalError, "the prompt folder is gone");
+    }
+    QFuture<CompletionResult> completeArgument(
+        const QString &, const QString &, const QString &, const QJsonObject &) override
+    {
+        throw std::runtime_error("the prompt folder is gone");
+    }
+};
+
+class ThrowingResourceProvider : public BaseResourceProvider
+{
+    Q_OBJECT
+public:
+    using BaseResourceProvider::BaseResourceProvider;
+    QFuture<QList<ResourceInfo>> listResources() override
+    {
+        throw std::runtime_error("the database is closed");
+    }
+    QFuture<QList<ResourceContents>> readResource(const QString &) override
+    {
+        throw std::runtime_error("the database is closed");
+    }
+};
+
+class ThrowingRootsProvider : public BaseRootsProvider
+{
+    Q_OBJECT
+public:
+    using BaseRootsProvider::BaseRootsProvider;
+    QFuture<QList<Root>> listRoots() override { throw std::runtime_error("no workspace is open"); }
 };
 
 class FakeSamplingClient : public BaseClient
@@ -600,6 +663,33 @@ TEST_F(McpLoopbackTest, CallingAnUnknownToolFailsWithInvalidParams)
     } catch (const std::exception &e) {
         FAIL() << "Wrong exception type: " << e.what();
     }
+}
+
+TEST_F(McpLoopbackTest, AToolThatThrowsAtOnceGivesAnErrorResultWithItsText)
+{
+    ToolRegistry registry;
+    registry.addTool(new ReadFileTool);
+    LLMQoreTest::McpPair pair;
+    pair.server->setToolRegistry(&registry);
+    pair.initialize();
+
+    const LLMQore::ToolResult result = waitForFuture(pair.client->callTool("read_file", {}));
+    EXPECT_TRUE(result.isError);
+    EXPECT_EQ(result.asText(), "the path is missing");
+}
+
+TEST_F(McpLoopbackTest, AToolThatThrowsNoStdExceptionGivesAnErrorResult)
+{
+    ToolRegistry registry;
+    registry.addTool(new ReadFileTool);
+    LLMQoreTest::McpPair pair;
+    pair.server->setToolRegistry(&registry);
+    pair.initialize();
+
+    const LLMQore::ToolResult result = waitForFuture(
+        pair.client->callTool("read_file", {{"path", "/missing"}}));
+    EXPECT_TRUE(result.isError);
+    EXPECT_FALSE(result.asText().isEmpty());
 }
 
 TEST_F(McpLoopbackTest, AnUnsupportedVersionFromTheServerFailsInitializeAndCloses)
@@ -983,6 +1073,39 @@ TEST_F(McpLoopbackTest, ListPromptsSkipsAProviderThatGivesNoResult)
     EXPECT_EQ(prompts.first().name, "greet");
 }
 
+TEST_F(McpLoopbackTest, ListPromptsSkipsAProviderThatThrowsAtOnce)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new ThrowingPromptProvider(pair.server));
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    pair.initialize();
+
+    const QList<PromptInfo> prompts = waitForFuture(pair.client->listPrompts());
+    ASSERT_EQ(prompts.size(), 1);
+    EXPECT_EQ(prompts.first().name, "greet");
+}
+
+TEST_F(McpLoopbackTest, TheFirstErrorOfAPromptProviderIsSentOnlyWhenNoneAnswers)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new ThrowingPromptProvider(pair.server));
+    pair.initialize();
+
+    const auto errorFor = [&pair](const QString &name) -> QString {
+        try {
+            waitForFuture(pair.client->getPrompt(name));
+        } catch (const Rpc::RemoteError &e) {
+            return QString("%1 %2").arg(e.code()).arg(e.remoteMessage());
+        }
+        return "answered";
+    };
+    EXPECT_EQ(errorFor("greet"), "-32603 the prompt folder is gone");
+
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    EXPECT_EQ(errorFor("unknown"), "-32603 the prompt folder is gone");
+    EXPECT_EQ(waitForFuture(pair.client->getPrompt("greet")).description, "Greeting");
+}
+
 TEST_F(McpLoopbackTest, CompletionCapabilityAdvertisedWithProviders)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
@@ -1034,6 +1157,22 @@ TEST_F(McpLoopbackTest, CompletionSkipsAProviderThatGivesNoResult)
 {
     LLMQoreTest::McpPair pair;
     pair.server->addPromptProvider(new UnansweringPromptProvider(pair.server));
+    pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
+    pair.initialize();
+
+    CompletionReference ref;
+    ref.type = "ref/prompt";
+    ref.name = "greet";
+
+    const CompletionResult result = waitForFuture(pair.client->complete(ref, "name", "a"));
+    ASSERT_EQ(result.values.size(), 1);
+    EXPECT_EQ(result.values.first(), "alice");
+}
+
+TEST_F(McpLoopbackTest, CompletionSkipsAProviderThatThrowsAtOnce)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addPromptProvider(new ThrowingPromptProvider(pair.server));
     pair.server->addPromptProvider(new MemoryPromptProvider(pair.server));
     pair.initialize();
 
@@ -1121,6 +1260,19 @@ TEST_F(McpLoopbackTest, RootsListRoundTripsFromServerToClient)
 
     delete serverTransport;
     delete clientTransport;
+}
+
+TEST_F(McpLoopbackTest, ARootsProviderThatThrowsAtOnceGivesAnEmptyList)
+{
+    LLMQoreTest::McpPair pair;
+    pair.client->setRootsProvider(new ThrowingRootsProvider(pair.client));
+    pair.initialize();
+
+    const QJsonValue value = waitForFuture(
+        pair.server->session()->sendRequest(QLatin1String(Mcp::Method::RootsList), QJsonObject{}));
+    const QJsonValue roots = value.toObject().value("roots");
+    EXPECT_TRUE(roots.isArray());
+    EXPECT_TRUE(roots.toArray().isEmpty());
 }
 
 TEST_F(McpLoopbackTest, ProgressNotificationsDeliveredToCallback)
@@ -1604,6 +1756,41 @@ TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderThatFailsTheFuture)
     ASSERT_EQ(contents.size(), 1) << "a failed future from one provider must not end the search";
     EXPECT_EQ(contents.first().uri, "mem://owned");
     EXPECT_EQ(contents.first().text, "from the second provider");
+}
+
+TEST_F(McpLoopbackTest, ReadResourceSkipsALaterProviderThatThrowsAtOnce)
+{
+    LLMQoreTest::McpPair pair;
+    auto *owner = new MemoryResourceProvider(pair.server);
+    owner->addResource("mem://owned", "from the third provider");
+    pair.server->addResourceProvider(new StaticResourceProvider(pair.server));
+    pair.server->addResourceProvider(new ThrowingResourceProvider(pair.server));
+    pair.server->addResourceProvider(owner);
+    pair.initialize();
+
+    QFutureWatcher<QList<ResourceContents>> watcher;
+    QSignalSpy finished(&watcher, &QFutureWatcherBase::finished);
+    watcher.setFuture(pair.client->readResource("mem://owned"));
+    ASSERT_TRUE(waitForSignal(finished, 1)) << "the read never got an answer";
+
+    const QList<ResourceContents> contents = watcher.future().result();
+    ASSERT_EQ(contents.size(), 1);
+    EXPECT_EQ(contents.first().text, "from the third provider");
+}
+
+TEST_F(McpLoopbackTest, AnUnknownUriOfAStaticProviderIsAnsweredWithInvalidParams)
+{
+    LLMQoreTest::McpPair pair;
+    pair.server->addResourceProvider(new StaticResourceProvider(pair.server));
+    pair.initialize();
+
+    try {
+        waitForFuture(pair.client->readResource("mem://missing"));
+        FAIL() << "Expected Rpc::RemoteError";
+    } catch (const Rpc::RemoteError &e) {
+        EXPECT_EQ(e.code(), Rpc::ErrorCode::InvalidParams);
+        EXPECT_EQ(e.remoteMessage(), "Resource not found: mem://missing");
+    }
 }
 
 TEST_F(McpLoopbackTest, ReadResourceSkipsAProviderWhoseEntriesHaveNoUri)

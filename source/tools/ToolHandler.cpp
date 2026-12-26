@@ -60,7 +60,8 @@ QFuture<ToolResult> ToolHandler::executeToolAsync(
         enrichedInput.insert(QStringLiteral("_request_id"), requestId);
     }
 
-    auto future = tool->executeAsync(enrichedInput);
+    auto future = detail::futureFrom(
+        [tool, &enrichedInput]() { return tool->executeAsync(enrichedInput); });
     execution->watcher->setFuture(future);
 
     return future;

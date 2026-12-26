@@ -17,9 +17,11 @@
 #include <LLMQore/ClaudeClient.hpp>
 #include <LLMQore/Conversation.hpp>
 #include <LLMQore/GoogleAIClient.hpp>
+#include <LLMQore/LlamaCppClient.hpp>
 #include <LLMQore/OllamaClient.hpp>
 #include <LLMQore/OpenAIClient.hpp>
 #include <LLMQore/OpenAIResponsesClient.hpp>
+#include <LLMQore/ToolExceptions.hpp>
 #include <LLMQore/ToolsManager.hpp>
 
 #include "FakeHttpTransport.hpp"
@@ -59,6 +61,23 @@ public:
     }
 
     int calls = 0;
+};
+
+class RejectingTool : public BaseTool
+{
+    Q_OBJECT
+public:
+    using BaseTool::BaseTool;
+
+    QString id() const override { return QStringLiteral("read_file"); }
+    QString displayName() const override { return QStringLiteral("Read File"); }
+    QString description() const override { return QStringLiteral("Rejects every input at once"); }
+    QJsonObject parametersSchema() const override { return QJsonObject{{"type", "object"}}; }
+
+    QFuture<ToolResult> executeAsync(const QJsonObject &) override
+    {
+        throw ToolInvalidArgument(QStringLiteral("the path is missing"));
+    }
 };
 
 // One assistant turn that calls `echo` with the given tool-call id.
@@ -328,6 +347,30 @@ TEST(ToolRounds, TwoValidToolsCloseOneRound)
     EXPECT_EQ(client.toolRounds(id), 1);
     EXPECT_EQ(tool->calls, 2);
     EXPECT_EQ(toolCallIdsOf(transport.streamRequest(1).payload()), (QStringList{"call_1", "call_2"}));
+}
+
+TEST(ToolRounds, AToolThatThrowsAtOnceDoesNotStopTheOtherCallsOfTheTurn)
+{
+    FakeHttpTransport transport;
+    LlamaCppClient client("http://fake.local", {}, "test-model", &transport);
+    client.tools()->addTool(new RejectingTool(&client));
+    client.tools()->addTool(new CountingTool(&client));
+    QSignalSpy completed(&client, &BaseClient::requestCompleted);
+
+    client.ask(QStringLiteral("go"));
+    transport.lastStream()->sendAll(twoToolCallTurn("read_file", "echo"));
+    ASSERT_TRUE(LLMQoreTest::waitForStreams(transport, 2)) << "the turn never went on";
+
+    const QJsonArray messages = transport.streamRequest(1).payload().value("messages").toArray();
+    QStringList answers;
+    for (const QJsonValue &message : messages) {
+        if (message.toObject().value("role").toString() == QLatin1String("tool"))
+            answers << message.toObject().value("content").toString();
+    }
+    EXPECT_EQ(answers, (QStringList{"the path is missing", "1"}));
+
+    transport.lastStream()->sendAll(finalTurn("done"));
+    EXPECT_EQ(completed.count(), 1);
 }
 
 TEST(ToolRounds, CancelClearsTheLedger)

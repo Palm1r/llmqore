@@ -46,3 +46,7 @@ classDiagram
 `const Rpc::JsonRpcException &`. A handler accepting only `const Rpc::RemoteError &`
 does not match there. Use the base reference in the handler or catch the concrete
 exception when reading the future.
+
+An exception that does not derive from `std::exception`, such as a thrown `QString`,
+reaches a handler that accepts `const std::exception &`, but its content is lost:
+`what()` returns a generic text such as "unknown exception".

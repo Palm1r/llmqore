@@ -70,9 +70,9 @@ flowchart LR
 
 3. **Typed failure recovery** — used by remote tool execution. First handler catches MCP-specific exceptions (preserves concrete type); second catches generic exceptions and normalises to Rpc::JsonRpcException.
 
-4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. A provider whose future fails or ends without a result is left out. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
+4. **Parallel collect** — McpServer collects from all providers in parallel, merges into a single JSON array. A provider that throws before it returns a future, or whose future fails or ends without a result, is left out. Used for `resources/list`, `resources/templates/list`, `prompts/list`, `completion/complete`.
 
-5. **Sequential try-each** — McpServer tries providers one at a time until one returns a result. Heap-allocated shared state with recursive chaining. Used for `resources/read`, `prompts/get`.
+5. **Sequential try-each** — McpServer tries providers one at a time until one returns a result. A provider that fails in one of the ways named above is skipped. If no provider returns a result, the request fails with the first `Rpc::RemoteError` that one of them reported, or else with `-32602` and "Resource not found" or "Prompt not found". Heap-allocated shared state with recursive chaining. Used for `resources/read`, `prompts/get`.
 
 ## Completing a handshake
 
