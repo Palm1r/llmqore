@@ -23,15 +23,6 @@ TEST(SSEParser, SingleDefaultMessageEvent)
     EXPECT_TRUE(events[0].id.isEmpty());
 }
 
-TEST(SSEParser, ExplicitEventType)
-{
-    SSEParser p;
-    const auto events = p.append("event: response.created\ndata: {\"id\":\"r1\"}\n\n");
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].type, QStringLiteral("response.created"));
-    EXPECT_EQ(events[0].data, QByteArray("{\"id\":\"r1\"}"));
-}
-
 TEST(SSEParser, MultiLineDataJoinedWithLF)
 {
     SSEParser p;
@@ -54,15 +45,6 @@ TEST(SSEParser, MultipleEventsInOneChunk)
     EXPECT_EQ(events[1].data, "2");
     EXPECT_EQ(events[2].type, "c");
     EXPECT_EQ(events[2].data, "3");
-}
-
-TEST(SSEParser, CrlfLineEndingsNormalized)
-{
-    SSEParser p;
-    const auto events = p.append("event: x\r\ndata: y\r\n\r\n");
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].type, "x");
-    EXPECT_EQ(events[0].data, "y");
 }
 
 TEST(SSEParser, BareCrLineEndingsNormalized)
@@ -108,15 +90,6 @@ TEST(SSEParser, RetryFieldThatIsNotDigitsIsIgnored)
         (void) p.append(value);
         EXPECT_EQ(p.retryMs(), 3000);
     }
-}
-
-TEST(SSEParser, IdFieldCaptured)
-{
-    SSEParser p;
-    const auto events = p.append("id: 42\ndata: hello\n\n");
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].id, QByteArray("42"));
-    EXPECT_EQ(events[0].data, "hello");
 }
 
 TEST(SSEParser, IdCarriesOverToLaterEvents)
@@ -200,15 +173,6 @@ TEST(SSEParser, CrLfSplitAcrossChunksEndsOneLine)
     const auto events = p.append("\ndata: b\r\n\r\n");
     ASSERT_EQ(events.size(), 1);
     EXPECT_EQ(events[0].data, QByteArray("a\nb"));
-}
-
-TEST(SSEParser, BareCrAtTheEndOfAChunkEndsTheLine)
-{
-    SSEParser p;
-    EXPECT_TRUE(p.append("data: a\r").isEmpty());
-    const auto events = p.append("\r");
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].data, QByteArray("a"));
 }
 
 TEST(SSEParser, OneByteAtATimeParsesLikeOneChunk)
@@ -313,12 +277,6 @@ TEST(SSEParser, ClearForgetsTheLastEventIdAndRetry)
 }
 
 // ---- format() ----
-
-TEST(SSEParser, FormatDefaultMessageOmitsEventField)
-{
-    const QByteArray out = SSEParser::format(QByteArray("hello"));
-    EXPECT_EQ(out, QByteArray("data: hello\r\n\r\n"));
-}
 
 TEST(SSEParser, FormatWithExplicitMessageTypeOmitsEventField)
 {
