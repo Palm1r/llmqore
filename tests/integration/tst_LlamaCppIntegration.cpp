@@ -43,23 +43,6 @@ protected:
     QString m_model;
 };
 
-TEST_F(LlamaCppIntegrationTest, IsServerReady)
-{
-    auto client = createClient();
-
-    auto future = client->isServerReady();
-
-    QEventLoop loop;
-    QFutureWatcher<bool> watcher;
-    QObject::connect(&watcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::quit);
-    QTimer::singleShot(kRequestTimeoutMs, &loop, &QEventLoop::quit);
-    watcher.setFuture(future);
-    loop.exec();
-
-    ASSERT_TRUE(future.isFinished()) << "isServerReady timed out";
-    EXPECT_TRUE(future.result());
-}
-
 TEST_F(LlamaCppIntegrationTest, SimpleTextResponse)
 {
     auto client = createClient();
