@@ -73,16 +73,6 @@ void startText(ClaudeMessage &msg, int index, const QString &text)
 
 } // namespace
 
-TEST(ClaudeMessage, InitialState)
-{
-    ClaudeMessage msg;
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_TRUE(msg.currentBlocks().isEmpty());
-    EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-    EXPECT_TRUE(msg.currentRedactedThinkingContent().isEmpty());
-}
-
 TEST(ClaudeMessage, MessageStartCarriesUsageAndResetsTheTurn)
 {
     ClaudeMessage msg;

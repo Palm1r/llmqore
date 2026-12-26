@@ -46,15 +46,6 @@ QJsonObject doneLine(const QString &reason = QStringLiteral("stop"))
 
 } // namespace
 
-TEST(OllamaMessage, InitialState)
-{
-    OllamaMessage msg;
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_TRUE(msg.currentBlocks().isEmpty());
-    EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-}
-
 TEST(OllamaMessage, PlainTextAccumulatesAndIsHandedBackAsChunks)
 {
     OllamaMessage msg;

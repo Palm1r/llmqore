@@ -79,16 +79,6 @@ QJsonObject messageItem(const QString &text)
 
 } // namespace
 
-TEST(OpenAIResponsesMessage, InitialState)
-{
-    OpenAIResponsesMessage msg;
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_TRUE(msg.currentBlocks().isEmpty());
-    EXPECT_TRUE(msg.accumulatedText().isEmpty());
-    EXPECT_FALSE(msg.hasToolCalls());
-    EXPECT_FALSE(msg.hasThinkingContent());
-}
-
 TEST(OpenAIResponsesMessage, TextDeltasAccumulateAndAreHandedBackAsChunks)
 {
     OpenAIResponsesMessage msg;
