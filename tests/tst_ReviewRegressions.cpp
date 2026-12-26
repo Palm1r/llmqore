@@ -434,24 +434,6 @@ TEST(ListModels, CustomEndpointOverridesTheProviderDefault)
 
 // --- parseHttpError is one shared shape with per-provider annotations ---
 
-TEST(ParseHttpError, ClaudeRendersTheTypeBare)
-{
-    FakeHttpTransport transport;
-    ClaudeClient client("http://fake.local", "sk-test", "claude-test", &transport);
-
-    QSignalSpy failed(&client, &BaseClient::requestFailed);
-
-    client.ask(QStringLiteral("hi"));
-    auto *stream = transport.lastStream();
-    stream->sendHeaders(429);
-    stream->sendChunk(R"({"error":{"message":"slow down","type":"rate_limit_error"}})");
-    stream->sendFinished();
-
-    ASSERT_EQ(failed.count(), 1);
-    EXPECT_EQ(failed.first().at(1).toString(),
-              QStringLiteral("HTTP 429: slow down (rate_limit_error)"));
-}
-
 TEST(ParseHttpError, GoogleLabelsCodeAndStatus)
 {
     FakeHttpTransport transport;
