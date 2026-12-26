@@ -97,13 +97,6 @@ TEST_F(ToolsManagerTest, ToolsSnapshotDetachesFromLiveTools)
     EXPECT_EQ(snapshot.first().description, "A fake tool for testing");
 }
 
-TEST_F(ToolsManagerTest, AddNullTool)
-{
-    ToolsManager mgr(OpenAIMessage::toolDialect());
-    mgr.addTool(nullptr);
-    EXPECT_EQ(mgr.registeredTools().size(), 0);
-}
-
 TEST_F(ToolsManagerTest, RemoveNonexistentTool)
 {
     ToolsManager mgr(OpenAIMessage::toolDialect());

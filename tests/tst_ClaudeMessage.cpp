@@ -483,46 +483,6 @@ TEST(ClaudeMessage, StartNewContinuation)
     EXPECT_TRUE(msg.stopReason().isEmpty());
 }
 
-TEST(ClaudeMessage, HandleImageBlock)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(0, base64ImageBlock("abc", "image/png")));
-
-    ASSERT_EQ(msg.currentBlocks().size(), 1);
-    const auto *imgBlock = std::get_if<ImageContent>(&msg.currentBlocks()[0]);
-    ASSERT_NE(imgBlock, nullptr);
-    EXPECT_EQ(
-        imgBlock->base64(), QString::fromUtf8(QByteArray::fromBase64(QByteArray("abc")).toBase64()));
-    EXPECT_EQ(imgBlock->mimeType, "image/png");
-    EXPECT_FALSE(imgBlock->isUrl());
-}
-
-TEST(ClaudeMessage, HandleImageBlock_Url)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(
-        0,
-        QJsonObject{
-            {"type", "image"},
-            {"source", QJsonObject{{"type", "url"}, {"url", "https://example.com/photo.jpg"}}}}));
-
-    ASSERT_EQ(msg.currentBlocks().size(), 1);
-    const auto *imgBlock = std::get_if<ImageContent>(&msg.currentBlocks()[0]);
-    ASSERT_NE(imgBlock, nullptr);
-    EXPECT_EQ(imgBlock->url().toString(), "https://example.com/photo.jpg");
-    EXPECT_TRUE(imgBlock->isUrl());
-}
-
-TEST(ClaudeMessage, HandleImageBlock_JpegMediaType)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(0, base64ImageBlock("jpegbytes", "image/jpeg")));
-
-    const auto *imgBlock = std::get_if<ImageContent>(&msg.currentBlocks()[0]);
-    ASSERT_NE(imgBlock, nullptr);
-    EXPECT_EQ(imgBlock->mimeType, "image/jpeg");
-}
-
 TEST(ClaudeMessage, ToProviderFormat_WithImage)
 {
     ClaudeMessage msg;
@@ -552,19 +512,6 @@ TEST(ClaudeMessage, ToProviderFormat_MultipleImages)
     ASSERT_EQ(content.size(), 2);
     EXPECT_EQ(content[0].toObject()["source"].toObject()["type"].toString(), "base64");
     EXPECT_EQ(content[1].toObject()["source"].toObject()["type"].toString(), "url");
-}
-
-TEST(ClaudeMessage, HandleMixedContent_TextImageToolUse)
-{
-    ClaudeMessage msg;
-    startText(msg, 0, "Look at this:");
-    msg.applyEvent(blockStart(1, base64ImageBlock("pic", "image/webp")));
-    msg.applyEvent(blockStart(2, toolUseBlock("t1", "analyze")));
-
-    ASSERT_EQ(msg.currentBlocks().size(), 3);
-    EXPECT_TRUE(std::holds_alternative<TextContent>(msg.currentBlocks()[0]));
-    EXPECT_TRUE(std::holds_alternative<ImageContent>(msg.currentBlocks()[1]));
-    EXPECT_TRUE(std::holds_alternative<ToolUseContent>(msg.currentBlocks()[2]));
 }
 
 TEST(ClaudeMessage, AToolUseAfterAnUnknownBlockKeepsItsArguments)

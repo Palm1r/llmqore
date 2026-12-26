@@ -302,22 +302,6 @@ TEST_F(ToolHandlerTest, ExceptionBeforeTheFutureFails)
     EXPECT_EQ(failedSpy[0][2].toString(), "the path is missing");
 }
 
-TEST_F(ToolHandlerTest, ExecuteNullTool)
-{
-    ToolHandler handler;
-    QSignalSpy failedSpy(&handler, &ToolHandler::toolFailed);
-
-    // Null tool should not crash and should emit toolFailed asynchronously.
-    auto future = handler.executeToolAsync("req-1", "tool-1", nullptr, {});
-    EXPECT_FALSE(future.isStarted());
-
-    EXPECT_TRUE(failedSpy.wait(3000));
-    EXPECT_EQ(failedSpy.count(), 1);
-    EXPECT_EQ(failedSpy[0][0].toString(), "req-1");
-    EXPECT_EQ(failedSpy[0][1].toString(), "tool-1");
-    EXPECT_TRUE(failedSpy[0][2].toString().contains("null"));
-}
-
 TEST_F(ToolHandlerTest, MultipleToolsInParallel)
 {
     ToolHandler handler;

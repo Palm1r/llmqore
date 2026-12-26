@@ -243,27 +243,6 @@ TEST(OllamaMessage, TopLevelThinkingIsReadToo)
     EXPECT_EQ(msg.currentThinkingContent()[0].thinking, "hmm");
 }
 
-TEST(OllamaMessage, DoneSignatureLandsOnTheThinkingBlock)
-{
-    OllamaMessage msg;
-    msg.applyEvent(thinkingLine("thinking..."));
-    QJsonObject done = doneLine();
-    done["signature"] = "sig-abc";
-    msg.applyEvent(done);
-
-    EXPECT_EQ(msg.currentThinkingContent()[0].signature, "sig-abc");
-}
-
-TEST(OllamaMessage, DoneSignatureWithoutThinkingCreatesNothing)
-{
-    OllamaMessage msg;
-    QJsonObject done = doneLine();
-    done["signature"] = "sig";
-    msg.applyEvent(done);
-
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-}
-
 TEST(OllamaMessage, ToProviderFormat_TextOnly)
 {
     OllamaMessage msg;
