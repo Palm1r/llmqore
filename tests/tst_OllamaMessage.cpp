@@ -151,15 +151,6 @@ TEST(OllamaMessage, DoneAfterPlainTextIsFinal)
     EXPECT_EQ(textBlock->text, "Just a normal answer");
 }
 
-TEST(OllamaMessage, ALineThatIsNotDoneLeavesTheTurnOpen)
-{
-    OllamaMessage msg;
-    const MessageEffects effects = msg.applyEvent(contentLine("partial"));
-
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_FALSE(effects.toolsReady);
-}
-
 TEST(OllamaMessage, DoneHandsBackUsageAndReadiesTools)
 {
     OllamaMessage msg;

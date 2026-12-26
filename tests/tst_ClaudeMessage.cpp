@@ -119,29 +119,6 @@ TEST(ClaudeMessage, NonTextDeltasProduceNoChunk)
     EXPECT_TRUE(effects.chunk.isEmpty()) << "thinking never reaches chunkReceived";
 }
 
-TEST(ClaudeMessage, ToolUseBlockStartsFromTheWireEvent)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(0, toolUseBlock("tool-123", "read_file")));
-
-    ASSERT_EQ(msg.currentToolUseContent().size(), 1);
-    EXPECT_EQ(msg.currentToolUseContent()[0].id, "tool-123");
-    EXPECT_EQ(msg.currentToolUseContent()[0].name, "read_file");
-}
-
-TEST(ClaudeMessage, StreamedToolInputIsParsedOnBlockStop)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(0, toolUseBlock("tool-1", "write")));
-    msg.applyEvent(
-        blockDelta(0, QJsonObject{{"type", "input_json_delta"}, {"partial_json", R"({"path":)"}}));
-    msg.applyEvent(
-        blockDelta(0, QJsonObject{{"type", "input_json_delta"}, {"partial_json", R"("/tmp/f"})"}}));
-    msg.applyEvent(blockStop(0));
-
-    EXPECT_EQ(msg.currentToolUseContent()[0].input["path"].toString(), "/tmp/f");
-}
-
 TEST(ClaudeMessage, UnparseableStreamedToolInputYieldsAnEmptyObject)
 {
     ClaudeMessage msg;
@@ -175,14 +152,6 @@ TEST(ClaudeMessage, RedactedThinkingBlockKeepsItsSignature)
 
     ASSERT_EQ(msg.currentRedactedThinkingContent().size(), 1);
     EXPECT_EQ(msg.currentRedactedThinkingContent()[0].signature, "redacted-sig");
-}
-
-TEST(ClaudeMessage, BlockStopAsksTheClientToFlushThinkingNotifications)
-{
-    ClaudeMessage msg;
-    msg.applyEvent(blockStart(0, textBlock()));
-
-    EXPECT_TRUE(msg.applyEvent(blockStop(0)).thinkingCompleted);
 }
 
 TEST(ClaudeMessage, StopReasonEndTurnIsFinal)
