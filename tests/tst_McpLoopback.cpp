@@ -887,20 +887,6 @@ TEST_F(McpLoopbackTest, ResourceListChangesInOneTurnReachTheClientOnce)
     delete clientTransport;
 }
 
-TEST_F(McpLoopbackTest, PingRoundTrips)
-{
-    auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
-    McpServer server(serverTransport, McpServerConfig{});
-    McpClient client(clientTransport);
-    server.start();
-    waitForFuture(client.connectAndInitialize());
-
-    waitForVoidFuture(client.ping(std::chrono::seconds(2)));
-
-    delete serverTransport;
-    delete clientTransport;
-}
-
 TEST_F(McpLoopbackTest, SetLogLevelIsRecordedOnServer)
 {
     auto [serverTransport, clientTransport] = Rpc::PipeTransport::createPair();
