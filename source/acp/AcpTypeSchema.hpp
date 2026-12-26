@@ -279,6 +279,7 @@ constexpr auto jsonSchema(const ToolCall *)
     return std::make_tuple(
         field("toolCallId", &ToolCall::toolCallId),
         omitEmpty("title", &ToolCall::title),
+        omitEmpty("name", &ToolCall::name),
         omitEmpty("kind", &ToolCall::kind),
         omitEmpty("status", &ToolCall::status),
         omitEmpty("content", &ToolCall::content),
