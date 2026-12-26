@@ -171,6 +171,11 @@ That single switch sets `store: false` (unless you set `store` yourself) and rep
 reasoning items with their `encrypted_content`. Items that arrived without encrypted content
 are skipped rather than sent in a form the API would reject.
 
+A reasoning block can also arrive redacted, with encrypted content instead of text.
+`thinkingBlockReceived` then has an empty `thinking`, and its last argument holds that
+content, as does `RedactedThinkingContent::signature` in the conversation. The next request
+returns it unchanged to the provider it came from.
+
 ## Gating tool execution
 
 `ToolsManager` lives in `<LLMQore/Tools>`; including only `<LLMQore/Clients>` leaves it an
@@ -277,3 +282,6 @@ auto restored = LLMQore::Conversation::fromJson(saved);
 
 The round trip preserves text, images, audio, tool calls, tool results and reasoning
 tokens.
+
+A saved `redacted_thinking` block without a `signature` had already lost its content. It
+cannot be restored, so expect the provider it came from to reject that conversation.
