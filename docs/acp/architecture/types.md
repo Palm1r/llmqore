@@ -26,7 +26,7 @@ This matches `Mcp::InitializeResult` field-for-idiom; the one deliberate diverge
 
 | Group | Structs |
 |---|---|
-| Init | `InitializeParams`, `InitializeResult`, `ClientCapabilities`, `AgentCapabilities`, `PromptCapabilities`, `McpCapabilities`, `AuthMethod` |
+| Init | `InitializeParams`, `InitializeResult`, `ClientCapabilities`, `ElicitationCapabilities`, `AgentCapabilities`, `PromptCapabilities`, `McpCapabilities`, `AuthMethod` |
 | Session | `NewSessionParams`, `NewSessionResult`, `LoadSessionParams`, `ResumeSessionParams`, `ListSessionsParams`, `ListSessionsResult`, `SessionInfo`, `SessionMode`, `SessionModeState`, `SessionConfigOption` |
 | Prompt | `PromptParams`, `PromptResult` (`stopReason`) |
 | Content | `ContentBlock` (tagged union), `Annotations`, `EmbeddedResource` |
@@ -34,6 +34,7 @@ This matches `Mcp::InitializeResult` field-for-idiom; the one deliberate diverge
 | Permission | `RequestPermissionParams`, `PermissionOption`, `RequestPermissionResult`, `PermissionOutcome` |
 | FS | `ReadTextFileParams/Result`, `WriteTextFileParams/Result` |
 | Terminal | `CreateTerminalParams/Result`, `TerminalOutputParams/Result`, `WaitForExit*`, `Kill*`, `Release*`, `ExitStatus`, `EnvVariable` |
+| Elicitation | `CreateElicitationParams`, `CreateElicitationResult` |
 
 ## Tagged unions
 
@@ -70,7 +71,7 @@ Some `QString` fields hold one of a fixed list of values, for example `ToolCall:
 `AcpTypes.hpp` has a namespace of constants for each list: `StopReason`,
 `PermissionOptionKind`, `SessionUpdateKind`, `ContentBlockType`, `ToolCallStatus`,
 `ToolKind`, `ToolCallContentType`, `PlanEntryStatus`, `PlanEntryPriority`,
-`SessionConfigOptionType`.
+`SessionConfigOptionType`, `ElicitationMode`, `ElicitationAction`.
 
 ## ContentBlock ↔ existing `ContentBlocks`
 

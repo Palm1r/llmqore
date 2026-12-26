@@ -91,6 +91,17 @@ inline constexpr const char *Select  = "select";
 inline constexpr const char *Boolean = "boolean";
 } // namespace SessionConfigOptionType
 
+namespace ElicitationMode {
+inline constexpr const char *Form = "form";
+inline constexpr const char *Url  = "url";
+} // namespace ElicitationMode
+
+namespace ElicitationAction {
+inline constexpr const char *Accept  = "accept";
+inline constexpr const char *Decline = "decline";
+inline constexpr const char *Cancel  = "cancel";
+} // namespace ElicitationAction
+
 namespace ErrorCode {
 inline constexpr int AuthRequired     = -32000;
 inline constexpr int ResourceNotFound = -32002;
@@ -119,6 +130,8 @@ inline constexpr const char *TerminalOutput      = "terminal/output";
 inline constexpr const char *TerminalWaitForExit = "terminal/wait_for_exit";
 inline constexpr const char *TerminalKill        = "terminal/kill";
 inline constexpr const char *TerminalRelease     = "terminal/release";
+inline constexpr const char *ElicitationCreate   = "elicitation/create";
+inline constexpr const char *ElicitationComplete = "elicitation/complete";
 } // namespace Method
 
 struct LLMQORE_EXPORT EnvVariable
@@ -174,11 +187,33 @@ struct LLMQORE_EXPORT ClientSessionCapabilities
     static ClientSessionCapabilities fromJson(const QJsonObject &obj);
 };
 
+struct LLMQORE_EXPORT ElicitationFormCapabilities
+{
+    QJsonObject toJson() const;
+    static ElicitationFormCapabilities fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ElicitationUrlCapabilities
+{
+    QJsonObject toJson() const;
+    static ElicitationUrlCapabilities fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT ElicitationCapabilities
+{
+    std::optional<ElicitationFormCapabilities> form;
+    std::optional<ElicitationUrlCapabilities> url;
+
+    QJsonObject toJson() const;
+    static ElicitationCapabilities fromJson(const QJsonObject &obj);
+};
+
 struct LLMQORE_EXPORT ClientCapabilities
 {
     FileSystemCapability fs;
     bool terminal = false;
     ClientSessionCapabilities session;
+    std::optional<ElicitationCapabilities> elicitation;
     QJsonObject extras;
 
     QJsonObject toJson() const;
@@ -689,6 +724,34 @@ struct LLMQORE_EXPORT WaitForTerminalExitResult
 
     QJsonObject toJson() const;
     static WaitForTerminalExitResult fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT CreateElicitationParams
+{
+    QString mode;
+    QString message;
+    QString sessionId;
+    QString toolCallId;
+    QJsonValue requestId{QJsonValue::Undefined};
+    QJsonObject requestedSchema;
+    QString elicitationId;
+    QString url;
+
+    QJsonObject toJson() const;
+    static CreateElicitationParams fromJson(const QJsonObject &obj);
+};
+
+struct LLMQORE_EXPORT CreateElicitationResult
+{
+    QString action;
+    QJsonObject content;
+
+    QJsonObject toJson() const;
+    static CreateElicitationResult fromJson(const QJsonObject &obj);
+
+    static CreateElicitationResult accepted(const QJsonObject &content = {});
+    static CreateElicitationResult declined();
+    static CreateElicitationResult cancelled();
 };
 
 using QueuedTypes = std::tuple<

@@ -49,12 +49,29 @@ constexpr auto jsonSchema(const ClientSessionCapabilities *)
     return std::make_tuple(field("configOptions", &ClientSessionCapabilities::configOptions));
 }
 
+constexpr auto jsonSchema(const ElicitationFormCapabilities *)
+{
+    return std::make_tuple();
+}
+
+constexpr auto jsonSchema(const ElicitationUrlCapabilities *)
+{
+    return std::make_tuple();
+}
+
+constexpr auto jsonSchema(const ElicitationCapabilities *)
+{
+    return std::make_tuple(
+        field("form", &ElicitationCapabilities::form), field("url", &ElicitationCapabilities::url));
+}
+
 constexpr auto jsonSchema(const ClientCapabilities *)
 {
     return std::make_tuple(
         field("fs", &ClientCapabilities::fs),
         field("terminal", &ClientCapabilities::terminal),
-        field("session", &ClientCapabilities::session));
+        field("session", &ClientCapabilities::session),
+        field("elicitation", &ClientCapabilities::elicitation));
 }
 
 constexpr auto jsonExtras(const ClientCapabilities *)
