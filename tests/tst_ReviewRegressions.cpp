@@ -803,6 +803,7 @@ TEST(ThinkingEmission, ClaudeRedactedAndPlainBlocksGoThroughTheSamePath)
     EXPECT_EQ(thinking.at(0).at(1).toString(), QStringLiteral("pondering"));
     EXPECT_EQ(thinking.at(0).at(2).toString(), QStringLiteral("sig-1"));
     EXPECT_TRUE(thinking.at(1).at(1).toString().isEmpty()) << "a redacted block carries no text";
+    EXPECT_EQ(thinking.at(1).at(2).toString(), QStringLiteral("sig-2"));
 }
 
 // --- T12: defects found while verifying T1-T9 ---

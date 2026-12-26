@@ -148,10 +148,13 @@ TEST(ClaudeMessage, RedactedThinkingBlockKeepsItsSignature)
 {
     ClaudeMessage msg;
     msg.applyEvent(
-        blockStart(0, QJsonObject{{"type", "redacted_thinking"}, {"signature", "redacted-sig"}}));
+        blockStart(0, QJsonObject{{"type", "redacted_thinking"}, {"data", "redacted-sig"}}));
 
     ASSERT_EQ(msg.currentRedactedThinkingContent().size(), 1);
     EXPECT_EQ(msg.currentRedactedThinkingContent()[0].signature, "redacted-sig");
+    EXPECT_EQ(
+        msg.toProviderFormat().value("content").toArray(),
+        (QJsonArray{QJsonObject{{"type", "redacted_thinking"}, {"data", "redacted-sig"}}}));
 }
 
 TEST(ClaudeMessage, StopReasonEndTurnIsFinal)

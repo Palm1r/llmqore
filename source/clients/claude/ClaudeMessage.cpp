@@ -144,7 +144,7 @@ void ClaudeMessage::beginBlock(int index, const QJsonObject &data)
             ThinkingContent{.thinking = data["thinking"].toString(), .signature = signature});
 
     } else if (blockType == "redacted_thinking") {
-        const QString signature = data["signature"].toString();
+        const QString signature = data["data"].toString();
         qCDebug(llmClaudeLog).noquote()
             << QString("Creating redacted_thinking block with signature length=%1")
                    .arg(signature.length());
@@ -175,12 +175,6 @@ void ClaudeMessage::applyDelta(int index, const QString &deltaType, const QJsonO
             thinkingContent->signature = signature;
             qCDebug(llmClaudeLog).noquote()
                 << QString("Set signature for thinking block %1: length=%2")
-                       .arg(index)
-                       .arg(signature.length());
-        } else if (auto *redactedContent = blockAt<RedactedThinkingContent>(position)) {
-            redactedContent->signature = signature;
-            qCDebug(llmClaudeLog).noquote()
-                << QString("Set signature for redacted_thinking block %1: length=%2")
                        .arg(index)
                        .arg(signature.length());
         }
@@ -290,10 +284,7 @@ QJsonValue ClaudeMessage::serializeTurnContent(const TurnContent &block)
                 return obj;
             },
             [](const RedactedThinkingContent &c) -> QJsonValue {
-                QJsonObject obj = {{"type", "redacted_thinking"}};
-                if (!c.signature.isEmpty())
-                    obj["signature"] = c.signature;
-                return obj;
+                return QJsonObject{{"type", "redacted_thinking"}, {"data", c.signature}};
             }},
         block);
 }
