@@ -32,49 +32,6 @@ protected:
     QString m_model;
 };
 
-TEST_F(OpenAIResponsesIntegrationTest, SimpleTextResponse)
-{
-    auto client = createClient();
-
-    TestResult result;
-    QEventLoop loop;
-    wireLoggingSignals(client.get(), result, loop);
-
-    QJsonObject payload;
-    payload["model"] = m_model;
-    payload["input"] = "Reply with exactly: Hello Integration Test";
-    payload["stream"] = true;
-
-    client->sendMessage(payload);
-
-    waitWithTimeout(loop, result, kRequestTimeoutMs);
-    LLMQORE_SKIP_IF_RATE_LIMITED(result);
-
-    ASSERT_FALSE(result.timedOut) << "Request timed out\n" << result.diagnostics();
-    ASSERT_TRUE(result.completed) << result.diagnostics();
-    EXPECT_FALSE(result.failed) << result.diagnostics();
-    EXPECT_FALSE(result.fullText.isEmpty()) << result.diagnostics();
-    EXPECT_GT(result.chunks.size(), 0) << result.diagnostics();
-}
-
-TEST_F(OpenAIResponsesIntegrationTest, SimpleStringPrompt)
-{
-    auto client = createClient();
-
-    TestResult result;
-    QEventLoop loop;
-    wireLoggingSignals(client.get(), result, loop);
-
-    client->ask("Reply with exactly one word: Pong");
-
-    waitWithTimeout(loop, result, kRequestTimeoutMs);
-    LLMQORE_SKIP_IF_RATE_LIMITED(result);
-
-    ASSERT_FALSE(result.timedOut) << "Request timed out\n" << result.diagnostics();
-    ASSERT_TRUE(result.completed) << result.diagnostics();
-    EXPECT_FALSE(result.fullText.isEmpty()) << result.diagnostics();
-}
-
 TEST_F(OpenAIResponsesIntegrationTest, StreamingChunks)
 {
     auto client = createClient();

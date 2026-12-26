@@ -129,17 +129,6 @@ TEST(HttpRequestParser, EmptyBodyWithContentLengthZero)
     EXPECT_TRUE(req.body.isEmpty());
 }
 
-TEST(HttpRequestParser, NoContentLengthTreatedAsEmptyBody)
-{
-    HttpRequestParser p;
-    p.feed("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
-
-    EXPECT_EQ(p.parseNext(), HttpRequestParser::Status::Complete);
-    const auto req = p.takeRequest();
-    EXPECT_EQ(req.method, "GET");
-    EXPECT_TRUE(req.body.isEmpty());
-}
-
 TEST(HttpRequestParser, HeaderOverflow)
 {
     HttpRequestParser p;

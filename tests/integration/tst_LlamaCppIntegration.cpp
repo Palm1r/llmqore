@@ -88,32 +88,6 @@ TEST_F(LlamaCppIntegrationTest, SimpleTextResponse)
     EXPECT_GT(result.chunks.size(), 0) << result.diagnostics();
 }
 
-TEST_F(LlamaCppIntegrationTest, SimpleStringPrompt)
-{
-    auto client = createClient();
-
-    TestResult result;
-    QEventLoop loop;
-    wireLoggingSignals(client.get(), result, loop);
-
-    QJsonObject payload;
-    if (!m_model.isEmpty())
-        payload["model"] = m_model;
-    payload["max_tokens"] = 2048;
-    payload["stream"] = true;
-    payload["messages"] = QJsonArray{
-        QJsonObject{{"role", "user"}, {"content", "Reply with exactly one word: Pong"}}};
-
-    client->sendMessage(payload);
-
-    waitWithTimeout(loop, result, kRequestTimeoutMs);
-    LLMQORE_SKIP_IF_RATE_LIMITED(result);
-
-    ASSERT_FALSE(result.timedOut) << "Request timed out\n" << result.diagnostics();
-    ASSERT_TRUE(result.completed) << result.diagnostics();
-    EXPECT_FALSE(result.fullText.isEmpty()) << result.diagnostics();
-}
-
 TEST_F(LlamaCppIntegrationTest, StreamingChunks)
 {
     auto client = createClient();

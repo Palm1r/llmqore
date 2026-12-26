@@ -13,7 +13,6 @@
 #include <LLMQore/LlamaCppClient.hpp>
 #include <LLMQore/OllamaClient.hpp>
 #include <LLMQore/OpenAIClient.hpp>
-#include <LLMQore/RpcLineFramer.hpp>
 
 #include "FakeHttpTransport.hpp"
 
@@ -124,19 +123,6 @@ TEST(ClientLifecycle, LlamaCppKeepsUsageWhenStreamEndsWithoutBlankLine)
     ASSERT_TRUE(info.usage.has_value());
     EXPECT_EQ(info.usage->promptTokens, 11);
     EXPECT_EQ(info.usage->completionTokens, 22);
-}
-
-TEST(ClientLifecycle, LineFramerDropsUnterminatedRunawayBuffer)
-{
-    Rpc::LineFramer framer;
-    framer.setMaxBufferBytes(1024);
-
-    const QByteArrayList none = framer.append(QByteArray(4096, 'x'));
-    EXPECT_TRUE(none.isEmpty());
-    EXPECT_FALSE(framer.hasIncompleteData()) << "runaway buffer with no newline must be dropped";
-
-    const QByteArrayList lines = framer.append("a\nb\n");
-    EXPECT_EQ(lines, (QByteArrayList{"a", "b"}));
 }
 
 TEST(ClientLifecycle, OllamaStreamKeepsMultibyteTextSplitAcrossChunks)

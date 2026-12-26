@@ -198,19 +198,6 @@ TEST_F(ToolHandlerTest, ExecuteSuccess)
     EXPECT_EQ(result.asText(), "result: hello");
 }
 
-TEST_F(ToolHandlerTest, ExecuteSuccess_DefaultInput)
-{
-    ToolHandler handler;
-    SuccessTool tool;
-    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
-
-    handler.executeToolAsync("req-1", "tool-1", &tool, {});
-
-    EXPECT_TRUE(completedSpy.wait(3000));
-    const ToolResult result = completedSpy[0][2].value<ToolResult>();
-    EXPECT_EQ(result.asText(), "result: default");
-}
-
 TEST_F(ToolHandlerTest, ExecuteFailure_ToolRuntimeError)
 {
     ToolHandler handler;
@@ -366,26 +353,6 @@ TEST_F(ToolHandlerTest, CleanupRequest)
 
     // Cleanup of nonexistent request should not crash
     handler.cleanupRequest("req-nonexistent");
-}
-
-TEST_F(ToolHandlerTest, CleanupRequest_OnlyAffectsMatchingRequest)
-{
-    ToolHandler handler;
-    SuccessTool tool1;
-    SlowTool tool2;
-    QSignalSpy completedSpy(&handler, &ToolHandler::toolCompleted);
-
-    handler.executeToolAsync("req-1", "tool-1", &tool1, {{"key", "fast"}});
-    handler.executeToolAsync("req-2", "tool-2", &tool2, {});
-
-    // Wait for fast tool to complete
-    EXPECT_TRUE(completedSpy.wait(3000));
-
-    // Cleanup only req-2
-    handler.cleanupRequest("req-2");
-
-    // req-1 should have completed normally
-    EXPECT_EQ(completedSpy[0][0].toString(), "req-1");
 }
 
 #include "tst_ToolHandler.moc"

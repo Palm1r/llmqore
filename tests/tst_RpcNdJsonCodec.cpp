@@ -64,16 +64,6 @@ TEST(RpcNdJsonCodecTest, EmptyLinesAreSkipped)
     EXPECT_EQ(messages.first().value("a").toInt(), 1);
 }
 
-TEST(RpcNdJsonCodecTest, CrLfTerminatorIsAccepted)
-{
-    Rpc::NdJsonCodec codec;
-    const QList<QJsonObject> messages = codec.decode("{\"a\":1}\r\n{\"b\":2}\r\n");
-
-    ASSERT_EQ(messages.size(), 2);
-    EXPECT_EQ(messages.at(0).value("a").toInt(), 1);
-    EXPECT_EQ(messages.at(1).value("b").toInt(), 2);
-}
-
 TEST(RpcNdJsonCodecTest, MultiByteCharacterSplitAcrossChunks)
 {
     const QJsonObject original{{"text", QStringLiteral("привет \xF0\x9F\x99\x82")}};

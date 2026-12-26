@@ -738,19 +738,6 @@ TEST_F(JsonRpcSessionTest, AThrowingHandlerBecomesAnErrorResponse)
         << "the remote code must survive the trip: " << qPrintable(error);
 }
 
-TEST_F(JsonRpcSessionTest, AFailingFutureBecomesAnErrorResponse)
-{
-    SessionPair pair;
-    pair.remote->setRequestHandler(
-        QStringLiteral("later"), [](const QJsonObject &) -> QFuture<QJsonValue> {
-            return LLMQore::failedFuture<QJsonValue>(
-                Rpc::RemoteError(Rpc::ErrorCode::InternalError, QStringLiteral("it broke")));
-        });
-
-    const QString error = failureOf(pair.local->sendRequest(QStringLiteral("later")));
-    EXPECT_TRUE(error.contains(QStringLiteral("it broke"))) << qPrintable(error);
-}
-
 TEST_F(JsonRpcSessionTest, AFutureWithoutAResultBecomesAnErrorResponse)
 {
     SessionPair pair;

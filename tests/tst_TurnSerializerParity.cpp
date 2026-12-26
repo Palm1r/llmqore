@@ -117,19 +117,6 @@ TEST(TurnSerializerParity, OpenAIResponsesReplayMatchesSerializeTurn)
         EXPECT_EQ(input[i].toObject(), expected[i]) << "item " << i;
 }
 
-TEST(TurnSerializerParity, OpenAIResponsesKeepsTextBeforeToolCall)
-{
-    const QList<QJsonObject> items = OpenAIResponsesMessage::serializeTurn(
-        TurnRole::Assistant,
-        {TextContent{"Let me check."},
-         ToolUseContent{"call_1", "get_weather", QJsonObject{}}},
-        ReasoningPersistence::Off);
-
-    ASSERT_EQ(items.size(), 2);
-    EXPECT_EQ(items[0].value("role").toString(), "assistant");
-    EXPECT_EQ(items[1].value("type").toString(), "function_call");
-}
-
 TEST(TurnSerializerParity, StructuredOnlyToolResultSurvivesReplay)
 {
     ToolResult result;

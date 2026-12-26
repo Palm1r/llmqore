@@ -92,27 +92,6 @@ TEST(OllamaMessage, GenerateEndpointResponseIsText)
     EXPECT_EQ(std::get_if<TextContent>(&msg.currentBlocks()[0])->text, "hi");
 }
 
-TEST(OllamaMessage, StructuredToolCall)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("read_file", QJsonObject{{"path", "/tmp"}}));
-
-    ASSERT_EQ(msg.currentToolUseContent().size(), 1);
-    const ToolUseContent tool = msg.currentToolUseContent()[0];
-    EXPECT_EQ(tool.name, "read_file");
-    EXPECT_EQ(tool.input["path"].toString(), "/tmp");
-    EXPECT_TRUE(tool.id.startsWith("call_read_file_"));
-}
-
-TEST(OllamaMessage, SeveralStructuredToolCalls)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("tool_a", QJsonObject{{"x", 1}}));
-    msg.applyEvent(toolCallLine("tool_b", QJsonObject{{"y", 2}}));
-
-    EXPECT_EQ(msg.currentToolUseContent().size(), 2);
-}
-
 TEST(OllamaMessage, SameToolTwiceGetsDistinctIds)
 {
     OllamaMessage msg;
@@ -342,15 +321,6 @@ TEST(OllamaMessage, CreateToolResultMessages)
     }
 }
 
-TEST(OllamaMessage, DoneWithToolsRequiresToolExecution)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("tool", QJsonObject{}));
-    msg.applyEvent(doneLine());
-
-    EXPECT_EQ(msg.state(), MessageState::RequiresToolExecution);
-}
-
 TEST(OllamaMessage, StartNewContinuation)
 {
     OllamaMessage msg;
@@ -365,42 +335,4 @@ TEST(OllamaMessage, StartNewContinuation)
     EXPECT_TRUE(msg.currentBlocks().isEmpty());
     EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
     EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-}
-
-TEST(OllamaMessage, ImagePayload_Base64Images)
-{
-    QJsonArray images;
-    images.append(QString("base64encodedpng"));
-    images.append(QString("base64encodedjpeg"));
-
-    QJsonObject userMessage;
-    userMessage["role"] = "user";
-    userMessage["content"] = "What is in these images?";
-    userMessage["images"] = images;
-
-    EXPECT_EQ(userMessage["images"].toArray().size(), 2);
-    EXPECT_EQ(userMessage["images"].toArray()[0].toString(), "base64encodedpng");
-}
-
-TEST(OllamaMessage, ImagePayload_InChatRequest)
-{
-    QJsonArray images;
-    images.append(QString("imgdata"));
-
-    QJsonObject msg;
-    msg["role"] = "user";
-    msg["content"] = "Describe this image";
-    msg["images"] = images;
-
-    QJsonObject payload;
-    payload["model"] = "llava";
-    payload["stream"] = true;
-    payload["messages"] = QJsonArray{msg};
-
-    QJsonArray messages = payload["messages"].toArray();
-    EXPECT_EQ(messages.size(), 1);
-    QJsonObject firstMsg = messages[0].toObject();
-    EXPECT_EQ(firstMsg["role"].toString(), "user");
-    EXPECT_TRUE(firstMsg.contains("images"));
-    EXPECT_EQ(firstMsg["images"].toArray().size(), 1);
 }

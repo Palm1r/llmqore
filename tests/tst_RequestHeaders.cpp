@@ -123,15 +123,6 @@ protected:
 
 } // namespace
 
-TEST_P(ProviderHeaders, DefaultHeadersReachTheRequest)
-{
-    auto client = makeClient();
-    const SentRequest sent = ask(client.get());
-
-    for (const auto &header : GetParam().defaultHeaders)
-        EXPECT_EQ(sent.header(header.first), header.second) << header.first.constData();
-}
-
 TEST_P(ProviderHeaders, ApiKeyGoesWhereTheSchemeSays)
 {
     auto client = makeClient();

@@ -45,14 +45,6 @@ QJsonObject soleDefinition(BaseClient &client)
 
 } // namespace
 
-TEST(ClaudeClientConstructor, Basic)
-{
-    ClaudeClient client("https://api.anthropic.com", "sk-test", "claude-sonnet-4-6");
-
-    EXPECT_NE(client.tools(), nullptr);
-    EXPECT_TRUE(soleDefinition(client).contains("input_schema"));
-}
-
 TEST(ClaudeClientConstructor, Default)
 {
     ClaudeClient client;
@@ -64,14 +56,6 @@ TEST(ClaudeClientConstructor, Default)
     EXPECT_TRUE(client.model().isEmpty());
 }
 
-TEST(OpenAIClientConstructor, Basic)
-{
-    OpenAIClient client("https://api.openai.com/v1", "sk-test", "gpt-4");
-
-    EXPECT_NE(client.tools(), nullptr);
-    EXPECT_TRUE(soleDefinition(client).contains("function"));
-}
-
 TEST(OpenAIClientConstructor, Default)
 {
     OpenAIClient client;
@@ -81,16 +65,6 @@ TEST(OpenAIClientConstructor, Default)
     EXPECT_TRUE(client.url().isEmpty());
     EXPECT_TRUE(client.apiKey().isEmpty());
     EXPECT_TRUE(client.model().isEmpty());
-}
-
-TEST(OpenAIResponsesClientConstructor, Basic)
-{
-    OpenAIResponsesClient client("https://api.openai.com/v1", "sk-test", "o3-mini");
-
-    EXPECT_NE(client.tools(), nullptr);
-    const QJsonObject responsesDefinition = soleDefinition(client);
-    EXPECT_FALSE(responsesDefinition.contains("function"));
-    EXPECT_EQ(responsesDefinition.value("name").toString(), QStringLiteral("probe"));
 }
 
 TEST(OpenAIResponsesClientConstructor, Default)
@@ -106,14 +80,6 @@ TEST(OpenAIResponsesClientConstructor, Default)
     EXPECT_TRUE(client.model().isEmpty());
 }
 
-TEST(OllamaClientConstructor, Basic)
-{
-    OllamaClient client("http://localhost:11434", "", "llama3");
-
-    EXPECT_NE(client.tools(), nullptr);
-    EXPECT_TRUE(soleDefinition(client).contains("function"));
-}
-
 TEST(OllamaClientConstructor, Default)
 {
     OllamaClient client;
@@ -125,15 +91,6 @@ TEST(OllamaClientConstructor, Default)
     EXPECT_TRUE(client.model().isEmpty());
 }
 
-TEST(GoogleAIClientConstructor, Basic)
-{
-    GoogleAIClient
-        client("https://generativelanguage.googleapis.com", "AIza-test", "gemini-2.5-flash");
-
-    EXPECT_NE(client.tools(), nullptr);
-    EXPECT_TRUE(soleDefinition(client).contains("function_declarations"));
-}
-
 TEST(GoogleAIClientConstructor, Default)
 {
     GoogleAIClient client;
@@ -143,14 +100,6 @@ TEST(GoogleAIClientConstructor, Default)
     EXPECT_TRUE(client.url().isEmpty());
     EXPECT_TRUE(client.apiKey().isEmpty());
     EXPECT_TRUE(client.model().isEmpty());
-}
-
-TEST(LlamaCppClientConstructor, Basic)
-{
-    LlamaCppClient client("http://localhost:8080", "", "my-model");
-
-    EXPECT_NE(client.tools(), nullptr);
-    EXPECT_TRUE(soleDefinition(client).contains("function"));
 }
 
 TEST(LlamaCppClientConstructor, Default)

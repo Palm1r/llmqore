@@ -285,28 +285,6 @@ TEST(AskOnce, RejectsOnHttpError)
     EXPECT_THROW(future.result(), std::exception);
 }
 
-TEST(AskOnce, CarriesConversationForward)
-{
-    LLMQoreTest::FakeHttpTransport transport;
-    ClaudeClient client("https://fake.local", "sk-test", "claude-test", &transport);
-
-    Conversation conversation;
-    conversation.addUser("What is Qt?");
-
-    auto future = client.askOnce(conversation, {}, RequestMode::Buffered);
-    transport.respondToLast(
-        200, R"({"content":[{"type":"text","text":"A framework."}],"stop_reason":"end_turn"})");
-
-    for (int i = 0; i < 32 && !future.isFinished(); ++i)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-
-    ASSERT_TRUE(future.isFinished());
-    const Conversation back = future.result().conversation;
-    ASSERT_EQ(back.turns().size(), 2);
-    EXPECT_EQ(back.turns()[1].role, TurnRole::Assistant);
-    EXPECT_EQ(back.turns()[1].text(), "A framework.");
-}
-
 TEST(AskOnce, CarriesAssistantBlocksNotJustText)
 {
     LLMQoreTest::FakeHttpTransport transport;

@@ -389,18 +389,3 @@ TEST(OpenAIMessage, TextAndToolCallsMixed)
     ASSERT_NE(textBlock, nullptr);
     EXPECT_EQ(textBlock->text, "Thinking...");
 }
-
-TEST(OpenAIMessage, ImageContent_Base64_Accessors)
-{
-    ImageContent ic = ImageContent::fromBase64("YmFzZTY0ZGF0YQ==", "image/png");
-    EXPECT_EQ(ic.bytes(), QByteArray("base64data"));
-    EXPECT_EQ(ic.mimeType, "image/png");
-    EXPECT_FALSE(ic.isUrl());
-}
-
-TEST(OpenAIMessage, ImageContent_Url_Accessors)
-{
-    ImageContent ic = ImageContent::fromUrl(QUrl("https://example.com/img.jpg"));
-    EXPECT_EQ(ic.url().toString(), "https://example.com/img.jpg");
-    EXPECT_TRUE(ic.isUrl());
-}

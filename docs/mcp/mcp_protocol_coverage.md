@@ -278,7 +278,7 @@ describes the categories and how to see the messages themselves.
 
 | Utility | Status | Details |
 |---|---|---|
-| **Ping** (`ping`) | ✅ | `McpClient::ping(timeout)` returns `QFuture<void>`. Server- and client-side handlers installed by default. Tests: `tst_McpLoopback.PingRoundTrips`. |
+| **Ping** (`ping`) | ✅ | `McpClient::ping(timeout)` returns `QFuture<void>`. Server- and client-side handlers installed by default. Tests: `tst_McpHttpServer.NewSessionRestoresTheDefaultLogLevel`, `tst_AcpLoopback.PeerAnswersPingWithoutAnyProtocolHandler`. |
 | **Cancellation** (`notifications/cancelled`) | ✅ | `McpClient::callToolWithProgress()` returns a `CancellableToolCall` struct with a `requestId`. Call `McpClient::cancel(requestId, reason)` (or `session()->cancelRequest()` directly) to send `notifications/cancelled { requestId, reason? }` to the peer and complete the local future with `Rpc::CancelledError`. A request that times out is cancelled the same way with reason `Request timed out`; `initialize` is never cancelled. Either way the transport is told to abandon the request (`Rpc::Transport::abandon`), which over Streamable HTTP closes its POST stream. On the server side, `JsonRpcSession` marks the in-flight incoming id on cancellation and suppresses the final response; request handlers can poll `session()->isRequestCancelled(id)` between expensive steps. Tests: `tst_McpLoopback.CancelRequestAbortsOutstandingCall`. |
 | **Progress** (`notifications/progress`) | ✅ | Built on progress tokens carried in `params._meta.progressToken`. `JsonRpcSession::sendCancellableRequest()` tags outbound requests with a token equal to the request id and routes `notifications/progress` back to the caller's registered `ProgressHandler`. Server-side request handlers call `session()->sendProgress(token, progress, total, message)` using `session()->currentProgressToken()` captured inside the handler. `McpClient::callToolWithProgress(name, args, onProgress)` is a convenience wrapper that registers and clears the handler around the call. Tests: `tst_McpLoopback.ProgressNotificationsDeliveredToCallback`. |
 | **Pagination** (`cursor` / `nextCursor`) | ✅ | `McpClient::listTools()`, `listResources()`, `listResourceTemplates()` and `listPrompts()` send the server's `nextCursor` back as `params.cursor` and keep asking until a page comes without one, then resolve with the items of every page in order. A `nextCursor` that is empty, `null` or not a string ends the listing. The pages are requested one after another, each with its own request timeout, and `cachedTools()` changes only once the last page has arrived. The listing fails, and none of its items are returned, when a page fails (for example with `-32602` for a cursor the server no longer accepts), when the server sends a cursor it already sent, and when it still sends a `nextCursor` after 1000 pages; the last two fail with `Rpc::ProtocolError`. `McpServer` answers each list request with the complete list and never sends `nextCursor`. Tests: `tst_McpLoopback.*FollowsNextCursorToTheLastPage`, `AnEmptyOrNullNextCursorEndsTheListing`, `ListingFailsWhenTheServerIgnoresTheCursor`, `ListingFailsWhenTheCursorsGoRoundInACircle`, `ListingFailsWhenTheServerNeverStopsPaging`, `AFailedPageFailsTheWholeListing`. |
@@ -292,11 +292,11 @@ describes the categories and how to see the messages themselves.
 
 | Scope | Where |
 |---|---|
-| `Rpc::LineFramer` (partial reads, CRLF, UTF-8 boundaries, empty lines) | `tests/tst_RpcLineFramer.cpp` (7 cases) |
-| `McpTypes` JSON round-trips | `tests/tst_McpTypes.cpp` — `Implementation`, `ToolInfo` (incl. title/icons/_meta), `InitializeResult`, `ResourceContents` text + blob, `ResourceTemplate`, `Root`, `PromptInfo`, `PromptGetResult`, `ServerCapabilities` (prompts + logging + completions), `ClientCapabilities` (roots + sampling + elicitation), `CompletionReference`/`CompletionArgument`/`CompletionResult`, `SamplingMessage`/`ModelHint`/`ModelPreferences`/`CreateMessageParams`/`CreateMessageResult`, `ElicitRequestParams` (form + url mode) / `ElicitResult` (accept + decline) — **20 cases** |
-| `ToolResult` factories, `asText()` flattening, content block round-trips, full envelope round-trip with `structuredContent` and `isError` | `tests/tst_ToolResult.cpp` (18 cases) |
-| End-to-end loopback: handshake, tools/list + call, tools/list_changed, `McpToolBinder`, resources/list + read, resources/templates/list, prompts/list + get, roots/list (server→client), ping, logging/setLevel + notifications/message, progress, cancellation, completion/complete (prompt, resource template, default empty, capability advertisement), sampling/createMessage (happy path, MethodNotFound guard, provider refusal), elicitation/create (happy path, capability guard, provider refusal) | `tests/tst_McpLoopback.cpp` — **22 cases** via `Rpc::PipeTransport` |
-| Server-side HTTP hosting round-trip (handshake + tools/list + tools/call) | `tests/tst_McpHttpServer.cpp` — **1 case** pairing `McpStreamableHttpTransport` against `McpHttpServerTransport` over TCP loopback |
+| `Rpc::LineFramer` (partial reads, CRLF, UTF-8 boundaries, empty lines) | `tests/tst_RpcLineFramer.cpp` |
+| `McpTypes` JSON round-trips | `tests/tst_McpTypes.cpp` — `Implementation`, `ToolInfo` (incl. title/icons/_meta), `InitializeResult`, `ResourceContents` blob, `ResourceTemplate`, `Root`, `PromptInfo`, `PromptGetResult`, `ServerCapabilities` (prompts + logging + completions), `ClientCapabilities` (roots + sampling + elicitation), `CompletionReference`/`CompletionArgument`/`CompletionResult`, `SamplingMessage`/`ModelHint`/`ModelPreferences`/`CreateMessageParams`/`CreateMessageResult`, `ElicitRequestParams` (form + url mode) / `ElicitResult` (accept + decline) |
+| `ToolResult` factories (`empty()`, `error()`), `asText()` flattening, content block round-trips, full envelope round-trip with `structuredContent` and `isError` | `tests/tst_ToolResult.cpp` |
+| End-to-end loopback: handshake, tools/list + call, tools/list_changed, `McpToolBinder`, resources/list + read (text + blob), resources/templates/list, prompts/list + get, roots/list (server→client), logging/setLevel + notifications/message, progress, cancellation, completion/complete (prompt, resource template, default empty, capability advertisement), sampling/createMessage (happy path, MethodNotFound guard, provider refusal), elicitation/create (happy path, capability guard, provider refusal) | `tests/tst_McpLoopback.cpp` via `Rpc::PipeTransport` |
+| Server-side HTTP hosting round-trip (handshake + tools/list + tools/call + ping) | `tests/tst_McpHttpServer.cpp`, pairing `McpStreamableHttpTransport` against `McpHttpServerTransport` over TCP loopback |
 | Real stdio transport (Windows `QProcess` path) | Manual: `mcp_probe_*.jsonl` piped into `example-mcp-server.exe` |
 | Real HTTP+SSE transport (`2024-11-05`) | Manual: `example-mcp-http-probe --spec 2024-11-05 http://127.0.0.1:3001/sse` against Qt Creator 19.0.0 MCP server |
 | Chat example end-to-end (MCP tools appear alongside local tools in any provider's `ToolsManager`) | `example/example-chat.exe` + `example/mcp-servers.json` |
@@ -309,16 +309,5 @@ describes the categories and how to see the messages themselves.
 (`ClaudeCallsMcpEchoTool`), and a numeric calculator round-trip
 (`ClaudeCallsMcpCalculatorTool`). Verified against `claude-sonnet-4-6` on
 2026-04-11.
-
-**Total**: 279 unit tests in the full suite, 43 of which are MCP-specific (20
-`McpTypesTest` + 22 `McpLoopbackTest` + 1 `McpHttpServerTest`, post-refactor
-rewrite moved the sampling loopback trio from `BaseSamplingProvider` subclass
-mocks to a `FakeSamplingClient : BaseClient` stub driven through
-`McpClient::setSamplingClient`) plus the 18 `ToolResultTest` cases, 31
-`OpenAIResponsesMessage` cases (3 new: image/text/audio tool-result block
-rendering), and 40 `GoogleMessage` cases (3 new:
-image/audio/text-only tool-result parts). Integration tests gated on API
-keys: 3 Claude+MCP (`CLAUDE_API_KEY`), 1 OpenAI Responses image-tool
-(`OPENAI_API_KEY`), and 1 Google Gemini image-tool (`GOOGLE_API_KEY`).
 
 *Last reviewed: 2026-04-12 against MCP specification 2025-11-25.*

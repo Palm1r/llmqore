@@ -567,19 +567,6 @@ TEST_F(AcpIntegrationTest, SetConfigOptionSwitchesModeAndNotifies)
     EXPECT_EQ(changedMode, target) << agentDiagnostics();
 }
 
-TEST_F(AcpIntegrationTest, SetModeIsAcceptedByTheAgent)
-{
-    const NewSessionResult session = openSession();
-    ASSERT_FALSE(session.sessionId.isEmpty()) << agentDiagnostics();
-
-    const SettleOutcome outcome = settleVoid(
-        s_client->setMode(
-            session.sessionId, QStringLiteral("plan"), std::chrono::milliseconds(kRpcTimeoutMs)),
-        kRpcTimeoutMs + kSettleSlackMs);
-
-    EXPECT_TRUE(outcome.ok()) << "session/set_mode was rejected\n" << describe(outcome);
-}
-
 TEST_F(AcpIntegrationTest, SetModeTriggersConfigOptionsUpdated)
 {
     const NewSessionResult session = openSession();

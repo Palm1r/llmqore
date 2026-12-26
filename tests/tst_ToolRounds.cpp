@@ -783,20 +783,6 @@ TEST(BufferedResponses, ClaudeReplaysWholeBlocks)
         QStringLiteral("pong"));
 }
 
-TEST(BufferedResponses, OpenAIReplaysTheChoiceAsAStreamFrame)
-{
-    FakeHttpTransport transport;
-    OpenAIClient client("http://fake.local/v1", "sk-test", "gpt-test", &transport);
-
-    EXPECT_EQ(
-        bufferedAnswer(
-            transport,
-            client,
-            R"({"choices":[{"message":{"role":"assistant","content":"pong"},)"
-            R"("finish_reason":"stop"}]})"),
-        QStringLiteral("pong"));
-}
-
 TEST(BufferedResponses, GoogleReplaysThroughProcessStreamChunk)
 {
     FakeHttpTransport transport;

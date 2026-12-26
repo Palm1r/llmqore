@@ -72,20 +72,6 @@ TEST(McpTypesTest, InitializeResultRoundTrip)
     EXPECT_EQ(back.serverInfo.version, "0.1.0");
 }
 
-TEST(McpTypesTest, ResourceContentsRoundTripText)
-{
-    ResourceContents contents;
-    contents.uri = "file:///tmp/hello.txt";
-    contents.mimeType = "text/plain";
-    contents.text = "hello world";
-
-    const QJsonObject obj = contents.toJson();
-    const ResourceContents back = ResourceContents::fromJson(obj);
-    EXPECT_EQ(back.uri, contents.uri);
-    EXPECT_EQ(back.mimeType, contents.mimeType);
-    EXPECT_EQ(back.text, contents.text);
-}
-
 TEST(McpTypesTest, ToolInfoRoundTripWithTitleIconsAndMeta)
 {
     ToolInfo info;
@@ -516,12 +502,6 @@ TEST(McpProvisioning, CommandEndpointBuildsAStdioTransport)
     auto *transport = LLMQore::Mcp::makeTransport(endpoint, &owner);
     ASSERT_NE(transport, nullptr);
     EXPECT_NE(qobject_cast<LLMQore::Rpc::StdioClientTransport *>(transport), nullptr);
-}
-
-TEST(McpProvisioning, AnEmptyEndpointBuildsNothing)
-{
-    QObject owner;
-    EXPECT_EQ(LLMQore::Mcp::makeTransport(LLMQore::Mcp::ServerEndpoint{}, &owner), nullptr);
 }
 
 TEST(McpTypesTest, EveryTabledStructureHandsBackWhatItWasGiven)

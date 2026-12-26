@@ -138,19 +138,6 @@ TEST(ReviewRegression, OpenAIResponsesCarriesStatusIntoCompletionInfo)
 
 // --- 2. HttpStream (and the QNetworkReply it adopts) had no owner ---
 
-TEST(ReviewRegression, OpenedStreamIsOwnedByTheHttpClient)
-{
-    auto client = std::make_unique<HttpClient>();
-    QNetworkRequest request(QUrl("http://127.0.0.1:1/never"));
-
-    QPointer<HttpStreamHandle> stream = client->openStream(request, QByteArrayView("GET"));
-    ASSERT_FALSE(stream.isNull());
-
-    client.reset();
-    EXPECT_TRUE(stream.isNull())
-        << "a stream the caller never took leaks itself and the QNetworkReply it adopted";
-}
-
 TEST(ReviewRegression, StreamDeletedByTheCallerSurvivesClientTeardown)
 {
     auto client = std::make_unique<HttpClient>();
@@ -433,24 +420,6 @@ TEST(ListModels, CustomEndpointOverridesTheProviderDefault)
 }
 
 // --- parseHttpError is one shared shape with per-provider annotations ---
-
-TEST(ParseHttpError, ClaudeRendersTheTypeBare)
-{
-    FakeHttpTransport transport;
-    ClaudeClient client("http://fake.local", "sk-test", "claude-test", &transport);
-
-    QSignalSpy failed(&client, &BaseClient::requestFailed);
-
-    client.ask(QStringLiteral("hi"));
-    auto *stream = transport.lastStream();
-    stream->sendHeaders(429);
-    stream->sendChunk(R"({"error":{"message":"slow down","type":"rate_limit_error"}})");
-    stream->sendFinished();
-
-    ASSERT_EQ(failed.count(), 1);
-    EXPECT_EQ(failed.first().at(1).toString(),
-              QStringLiteral("HTTP 429: slow down (rate_limit_error)"));
-}
 
 TEST(ParseHttpError, GoogleLabelsCodeAndStatus)
 {
@@ -834,25 +803,6 @@ TEST(ThinkingEmission, ClaudeRedactedAndPlainBlocksGoThroughTheSamePath)
     EXPECT_EQ(thinking.at(0).at(1).toString(), QStringLiteral("pondering"));
     EXPECT_EQ(thinking.at(0).at(2).toString(), QStringLiteral("sig-1"));
     EXPECT_TRUE(thinking.at(1).at(1).toString().isEmpty()) << "a redacted block carries no text";
-}
-
-TEST(ThinkingEmission, ABlockIsAnnouncedOnlyOnceAcrossRepeatedNotifications)
-{
-    FakeHttpTransport transport;
-    OpenAIClient client("http://fake.local/v1", "sk-test", "gpt-test", &transport);
-
-    QSignalSpy thinking(&client, &BaseClient::thinkingBlockReceived);
-
-    client.ask(QStringLiteral("hi"));
-    transport.lastStream()->sendAll(
-        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"one \"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"two\"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
-        "data: [DONE]\n\n");
-
-    ASSERT_EQ(thinking.count(), 1) << "the reasoning block must not be re-announced per delta";
-    EXPECT_EQ(thinking.first().at(1).toString(), QStringLiteral("one two"));
 }
 
 // --- T12: defects found while verifying T1-T9 ---

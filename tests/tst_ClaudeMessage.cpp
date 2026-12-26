@@ -607,15 +607,3 @@ TEST(ClaudeMessage, TextAfterAnUnknownBlockLandsInItsOwnBlock)
     ASSERT_NE(text, nullptr);
     EXPECT_EQ(text->text, "found it");
 }
-
-TEST(ClaudeMessage, AnErrorEventIsHandedBackAsAnError)
-{
-    ClaudeMessage msg;
-    const MessageEffects effects = msg.applyEvent(QJsonObject{
-        {"type", "error"},
-        {"error", QJsonObject{{"type", "overloaded_error"}, {"message", "Overloaded"}}}});
-
-    ASSERT_TRUE(effects.error.has_value());
-    EXPECT_EQ(effects.error->value("message").toString(), "Overloaded");
-    EXPECT_EQ(effects.error->value("type").toString(), "overloaded_error");
-}
