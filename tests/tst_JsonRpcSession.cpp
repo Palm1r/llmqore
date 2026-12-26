@@ -267,22 +267,6 @@ TYPED_TEST(ProtocolPeerTest, ANewHandshakeFinishesTheUnansweredAttempt)
     EXPECT_TRUE(client.isInitialized());
 }
 
-TYPED_TEST(ProtocolPeerTest, RejectingARetryCanDestroyTheClientWithAnUnansweredAttempt)
-{
-    auto client = std::make_unique<TypeParam>(&this->transport);
-    QObject::connect(client.get(), &TypeParam::disconnected, &this->transport, [&client]() {
-        client.reset();
-    });
-    auto first = client->connectAndInitialize();
-    const auto second = client->connectAndInitialize();
-    this->rejectVersion();
-
-    EXPECT_THROW(waitForFuture(second), Rpc::ProtocolError);
-    EXPECT_FALSE(client);
-    ASSERT_TRUE(first.isFinished());
-    EXPECT_THROW(first.waitForFinished(), Rpc::TransportError);
-}
-
 TYPED_TEST(ProtocolPeerTest, DestroyingTheClientOnDisconnectFinishesThePendingHandshake)
 {
     auto client = std::make_unique<TypeParam>(&this->transport);

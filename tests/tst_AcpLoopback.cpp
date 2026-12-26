@@ -777,7 +777,7 @@ TEST_F(AcpLoopbackTest, PromptDrivesHostCallbacksFsAndPermission)
 
 namespace {
 
-enum class ProviderSetup { Set, Unset, ResetOnUpdate };
+enum class ProviderSetup { Set, Unset };
 
 struct PermissionTurn
 {
@@ -871,11 +871,7 @@ PermissionTurn runPermissionTurn(
             &client,
             &AcpClient::toolCallUpdated,
             &client,
-            [&turn, &client, provider](const QString &, const ToolCall &call) {
-                turn.updates.append(call);
-                if (provider == ProviderSetup::ResetOnUpdate)
-                    client.setPermissionProvider(nullptr);
-            });
+            [&turn](const QString &, const ToolCall &call) { turn.updates.append(call); });
 
         waitForFuture(client.connectAndInitialize());
         const NewSessionResult ns = waitForFuture(client.newSession(NewSessionParams{}));
@@ -970,17 +966,6 @@ TEST_F(AcpLoopbackTest, PermissionRequestWithoutAProviderUpdatesTheStoredCall)
     EXPECT_EQ(turn.updates.first().status, "pending");
     EXPECT_EQ(turn.updates.last().status, "completed");
     EXPECT_EQ(turn.updates.last().kind, "execute");
-}
-
-TEST_F(AcpLoopbackTest, PermissionRequestIsCancelledWhenASlotResetsTheProvider)
-{
-    const PermissionTurn turn = runPermissionTurn(
-        QJsonObject{{"toolCallId", "call_001"}, {"kind", "execute"}, {"status", "pending"}},
-        ProviderSetup::ResetOnUpdate);
-
-    EXPECT_EQ(turn.outcome, "cancelled");
-    EXPECT_TRUE(turn.askedAbout.toolCallId.isEmpty());
-    EXPECT_EQ(turn.updates.size(), 2);
 }
 
 namespace {

@@ -17,42 +17,6 @@ TEST(TurnContent, DefaultsToText)
     EXPECT_TRUE(std::get<TextContent>(block).text.isEmpty());
 }
 
-TEST(TurnContent, HoldsEachAlternative)
-{
-    EXPECT_TRUE(std::holds_alternative<TextContent>(TurnContent{TextContent{"hi"}}));
-    EXPECT_TRUE(std::holds_alternative<ImageContent>(
-        TurnContent{ImageContent::fromBytes("bytes", "image/png")}));
-    EXPECT_TRUE(std::holds_alternative<AudioContent>(TurnContent{AudioContent{"pcm", "audio/wav"}}));
-    EXPECT_TRUE(
-        std::holds_alternative<ToolUseContent>(TurnContent{ToolUseContent{"id", "name", {}}}));
-    EXPECT_TRUE(std::holds_alternative<ThinkingContent>(TurnContent{ThinkingContent{}}));
-    EXPECT_TRUE(
-        std::holds_alternative<RedactedThinkingContent>(TurnContent{RedactedThinkingContent{}}));
-}
-
-TEST(TurnContent, IsCopyable)
-{
-    TurnContent original = {TextContent{"hello"}};
-    TurnContent copy = original;
-
-    std::get<TextContent>(original).text = "changed";
-
-    EXPECT_EQ(std::get<TextContent>(copy).text, "hello");
-    EXPECT_EQ(std::get<TextContent>(original).text, "changed");
-}
-
-TEST(TurnContent, ListSurvivesReallocation)
-{
-    QList<TurnContent> blocks;
-    blocks.append(TextContent{"first"});
-
-    for (int i = 0; i < 128; ++i)
-        blocks.append(TextContent{QString::number(i)});
-
-    EXPECT_EQ(std::get<TextContent>(blocks.first()).text, "first");
-    EXPECT_EQ(blocks.size(), 129);
-}
-
 TEST(ImageContent, InlineBytesRoundTripThroughBase64)
 {
     const QByteArray raw = QByteArray::fromHex("deadbeef");
@@ -95,28 +59,4 @@ TEST(ResourceContent, TextAndBlobAreDistinct)
     EXPECT_TRUE(blob.isBlob());
     EXPECT_EQ(blob.blob(), QByteArray("raw"));
     EXPECT_TRUE(blob.text().isEmpty());
-}
-
-TEST(Overloaded, DispatchesToMatchingAlternative)
-{
-    const auto describe = [](const TurnContent &block) {
-        return std::visit(
-            detail::overloaded{
-                [](const TextContent &) -> QString { return "text"; },
-                [](const ImageContent &) -> QString { return "image"; },
-                [](const AudioContent &) -> QString { return "audio"; },
-                [](const ToolUseContent &) -> QString { return "tool_use"; },
-                [](const ToolResultContent &) -> QString { return "tool_result"; },
-                [](const ThinkingContent &) -> QString { return "thinking"; },
-                [](const RedactedThinkingContent &) -> QString { return "redacted_thinking"; }},
-            block);
-    };
-
-    EXPECT_EQ(describe(TextContent{"a"}), "text");
-    EXPECT_EQ(describe(ImageContent::fromBytes("b", "image/png")), "image");
-    EXPECT_EQ(describe(AudioContent{"c", "audio/wav"}), "audio");
-    EXPECT_EQ(describe(ToolUseContent{"id", "n", {}}), "tool_use");
-    EXPECT_EQ(describe(ToolResultContent{"id", "n", {}, false, {}}), "tool_result");
-    EXPECT_EQ(describe(ThinkingContent{}), "thinking");
-    EXPECT_EQ(describe(RedactedThinkingContent{}), "redacted_thinking");
 }

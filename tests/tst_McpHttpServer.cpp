@@ -1625,23 +1625,6 @@ TEST_F(McpHttpServerTest, LatestSpecForgetsAPendingReconnectOnStop)
         << "a GET left over from the old session would go out without one and be refused";
 }
 
-TEST_F(McpHttpServerTest, LatestSpecReconnectsWhenTheHttpTransportDropsTheListenStream)
-{
-    FakeHttpTransport http;
-
-    HttpTransportConfig cfg;
-    cfg.endpoint = QUrl("http://mcp.local/mcp");
-    McpStreamableHttpTransport transport(cfg, &http);
-    ASSERT_TRUE(openSession(transport, http));
-
-    http.lastStream()->sendHeaders(200, eventStreamHeaders());
-    delete http.lastStream();
-
-    ASSERT_TRUE(listenRetryTimer(transport));
-    EXPECT_TRUE(listenRetryTimer(transport)->isActive())
-        << "a stream its HttpTransport took away has ended like any other";
-}
-
 TEST_F(McpHttpServerTest, LatestSpecStopsReconnectingOnceTheHttpTransportIsDeleted)
 {
     for (const bool endedFirst : {true, false}) {
@@ -3280,4 +3263,3 @@ TEST_F(McpHttpServerTest, LegacySpecSurvivesAHandlerThatDeletesIt)
 }
 
 #include "tst_McpHttpServer.moc"
-

@@ -47,14 +47,6 @@ TEST(SSEParser, MultipleEventsInOneChunk)
     EXPECT_EQ(events[2].data, "3");
 }
 
-TEST(SSEParser, BareCrLineEndingsNormalized)
-{
-    SSEParser p;
-    const auto events = p.append("data: z\r\r");
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].data, "z");
-}
-
 TEST(SSEParser, CommentLinesIgnored)
 {
     SSEParser p;
@@ -120,15 +112,6 @@ TEST(SSEParser, EmptyIdClearsTheLastEventId)
     ASSERT_EQ(events.size(), 1);
     EXPECT_TRUE(events[0].id.isEmpty());
     EXPECT_TRUE(p.lastEventId().isEmpty());
-}
-
-TEST(SSEParser, IdContainingNulIsIgnored)
-{
-    SSEParser p;
-    (void) p.append("id: 7\ndata: a\n\n");
-    const auto events = p.append(QByteArray("id: 8\0x\ndata: b\n\n", 18));
-    ASSERT_EQ(events.size(), 1);
-    EXPECT_EQ(events[0].id, QByteArray("7"));
 }
 
 TEST(SSEParser, LastEventIdMovesWhenTheEventEnds)

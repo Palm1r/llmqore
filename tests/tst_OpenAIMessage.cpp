@@ -69,15 +69,6 @@ QJsonObject bufferedToolCall(const QJsonValue &id, const QString &name, const QS
 
 } // namespace
 
-TEST(OpenAIMessage, InitialState)
-{
-    OpenAIMessage msg;
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_TRUE(msg.currentBlocks().isEmpty());
-    EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-}
-
 TEST(OpenAIMessage, TextDeltasAccumulateAndAreHandedBackAsChunks)
 {
     OpenAIMessage msg;

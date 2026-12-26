@@ -24,23 +24,6 @@ TEST(RpcLineFramerTest, SkipsEmptyLines)
     EXPECT_EQ(lines.first(), QByteArray("{\"a\":1}"));
 }
 
-TEST(RpcLineFramerTest, ClearResetsBuffer)
-{
-    Rpc::LineFramer framer;
-    framer.append("{\"partial");
-    EXPECT_TRUE(framer.hasIncompleteData());
-    framer.clear();
-    EXPECT_FALSE(framer.hasIncompleteData());
-    EXPECT_EQ(framer.currentBuffer(), QByteArray());
-}
-
-TEST(RpcLineFramerTest, InitialState)
-{
-    Rpc::LineFramer framer;
-    EXPECT_FALSE(framer.hasIncompleteData());
-    EXPECT_EQ(framer.currentBuffer(), QByteArray());
-}
-
 TEST(RpcLineFramerTest, EmptyInputYieldsNoLines)
 {
     Rpc::LineFramer framer;

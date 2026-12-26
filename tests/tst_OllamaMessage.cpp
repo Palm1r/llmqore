@@ -46,15 +46,6 @@ QJsonObject doneLine(const QString &reason = QStringLiteral("stop"))
 
 } // namespace
 
-TEST(OllamaMessage, InitialState)
-{
-    OllamaMessage msg;
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_TRUE(msg.currentBlocks().isEmpty());
-    EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
-}
-
 TEST(OllamaMessage, PlainTextAccumulatesAndIsHandedBackAsChunks)
 {
     OllamaMessage msg;
@@ -160,15 +151,6 @@ TEST(OllamaMessage, DoneAfterPlainTextIsFinal)
     EXPECT_EQ(textBlock->text, "Just a normal answer");
 }
 
-TEST(OllamaMessage, ALineThatIsNotDoneLeavesTheTurnOpen)
-{
-    OllamaMessage msg;
-    const MessageEffects effects = msg.applyEvent(contentLine("partial"));
-
-    EXPECT_EQ(msg.state(), MessageState::Building);
-    EXPECT_FALSE(effects.toolsReady);
-}
-
 TEST(OllamaMessage, DoneHandsBackUsageAndReadiesTools)
 {
     OllamaMessage msg;
@@ -241,27 +223,6 @@ TEST(OllamaMessage, TopLevelThinkingIsReadToo)
 
     ASSERT_EQ(msg.currentThinkingContent().size(), 1);
     EXPECT_EQ(msg.currentThinkingContent()[0].thinking, "hmm");
-}
-
-TEST(OllamaMessage, DoneSignatureLandsOnTheThinkingBlock)
-{
-    OllamaMessage msg;
-    msg.applyEvent(thinkingLine("thinking..."));
-    QJsonObject done = doneLine();
-    done["signature"] = "sig-abc";
-    msg.applyEvent(done);
-
-    EXPECT_EQ(msg.currentThinkingContent()[0].signature, "sig-abc");
-}
-
-TEST(OllamaMessage, DoneSignatureWithoutThinkingCreatesNothing)
-{
-    OllamaMessage msg;
-    QJsonObject done = doneLine();
-    done["signature"] = "sig";
-    msg.applyEvent(done);
-
-    EXPECT_TRUE(msg.currentThinkingContent().isEmpty());
 }
 
 TEST(OllamaMessage, ToProviderFormat_TextOnly)

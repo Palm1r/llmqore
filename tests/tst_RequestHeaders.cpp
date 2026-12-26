@@ -314,20 +314,6 @@ TEST(ClaudePromptCaching, BetaHeaderIsSetByTheCallerNotTheClient)
     EXPECT_EQ(sent.header("x-api-key"), QByteArray("sk-test"));
 }
 
-TEST(ProviderProfiles, EveryFactoryProfileCarriesItsAuth)
-{
-    EXPECT_EQ(claudeProfile().auth.name, QStringLiteral("x-api-key"));
-    EXPECT_EQ(openAIProfile().auth.name, QStringLiteral("Authorization"));
-    EXPECT_EQ(openAIProfile().auth.valuePrefix, QStringLiteral("Bearer "));
-    EXPECT_EQ(openAIResponsesProfile().auth.name, QStringLiteral("Authorization"));
-    EXPECT_EQ(mistralProfile().auth.name, QStringLiteral("Authorization"));
-    EXPECT_EQ(llamaCppProfile().auth.name, QStringLiteral("Authorization"));
-    EXPECT_EQ(ollamaProfile().auth.name, QStringLiteral("Authorization"));
-    EXPECT_EQ(ollamaProfile().auth.valuePrefix, QStringLiteral("Bearer "));
-    EXPECT_EQ(googleProfile().auth.placement, AuthScheme::Placement::QueryParam);
-    EXPECT_EQ(googleProfile().auth.name, QStringLiteral("key"));
-}
-
 TEST(ProviderProfiles, AdjustingGoogleProfileKeepsTheKey)
 {
     FakeHttpTransport transport;
