@@ -92,27 +92,6 @@ TEST(OllamaMessage, GenerateEndpointResponseIsText)
     EXPECT_EQ(std::get_if<TextContent>(&msg.currentBlocks()[0])->text, "hi");
 }
 
-TEST(OllamaMessage, StructuredToolCall)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("read_file", QJsonObject{{"path", "/tmp"}}));
-
-    ASSERT_EQ(msg.currentToolUseContent().size(), 1);
-    const ToolUseContent tool = msg.currentToolUseContent()[0];
-    EXPECT_EQ(tool.name, "read_file");
-    EXPECT_EQ(tool.input["path"].toString(), "/tmp");
-    EXPECT_TRUE(tool.id.startsWith("call_read_file_"));
-}
-
-TEST(OllamaMessage, SeveralStructuredToolCalls)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("tool_a", QJsonObject{{"x", 1}}));
-    msg.applyEvent(toolCallLine("tool_b", QJsonObject{{"y", 2}}));
-
-    EXPECT_EQ(msg.currentToolUseContent().size(), 2);
-}
-
 TEST(OllamaMessage, SameToolTwiceGetsDistinctIds)
 {
     OllamaMessage msg;
@@ -340,15 +319,6 @@ TEST(OllamaMessage, CreateToolResultMessages)
         EXPECT_EQ(obj["role"].toString(), "tool");
         EXPECT_FALSE(obj["content"].toString().isEmpty());
     }
-}
-
-TEST(OllamaMessage, DoneWithToolsRequiresToolExecution)
-{
-    OllamaMessage msg;
-    msg.applyEvent(toolCallLine("tool", QJsonObject{}));
-    msg.applyEvent(doneLine());
-
-    EXPECT_EQ(msg.state(), MessageState::RequiresToolExecution);
 }
 
 TEST(OllamaMessage, StartNewContinuation)

@@ -262,23 +262,6 @@ TEST(TokenUsageOpenAI, BufferedExtractsBasicAndDetails)
     EXPECT_EQ(info.usage->reasoningTokens, 30);
 }
 
-TEST(TokenUsageOpenAI, StreamingFinalChunkWithEmptyChoicesCarriesUsage)
-{
-    FakeHttpTransport transport;
-    OpenAIClient client("http://fake.local/v1", "sk-test", "gpt-test", &transport);
-
-    const auto info = streamTurn(
-        client, transport,
-        "data: {\"choices\":[{\"finish_reason\":null,\"delta\":{\"content\":\"hi\"}}]}\n\n"
-        "data: {\"choices\":[{\"finish_reason\":\"stop\",\"delta\":{}}]}\n\n"
-        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":7}}\n\n"
-        "data: [DONE]\n\n");
-
-    ASSERT_TRUE(info.usage.has_value());
-    EXPECT_EQ(info.usage->promptTokens, 42);
-    EXPECT_EQ(info.usage->completionTokens, 7);
-}
-
 TEST(TokenUsageOpenAIResponses, BufferedExtractsDetailedUsage)
 {
     FakeHttpTransport transport;

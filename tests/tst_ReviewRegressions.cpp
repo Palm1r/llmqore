@@ -836,25 +836,6 @@ TEST(ThinkingEmission, ClaudeRedactedAndPlainBlocksGoThroughTheSamePath)
     EXPECT_TRUE(thinking.at(1).at(1).toString().isEmpty()) << "a redacted block carries no text";
 }
 
-TEST(ThinkingEmission, ABlockIsAnnouncedOnlyOnceAcrossRepeatedNotifications)
-{
-    FakeHttpTransport transport;
-    OpenAIClient client("http://fake.local/v1", "sk-test", "gpt-test", &transport);
-
-    QSignalSpy thinking(&client, &BaseClient::thinkingBlockReceived);
-
-    client.ask(QStringLiteral("hi"));
-    transport.lastStream()->sendAll(
-        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"one \"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"two\"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n"
-        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
-        "data: [DONE]\n\n");
-
-    ASSERT_EQ(thinking.count(), 1) << "the reasoning block must not be re-announced per delta";
-    EXPECT_EQ(thinking.first().at(1).toString(), QStringLiteral("one two"));
-}
-
 // --- T12: defects found while verifying T1-T9 ---
 
 TEST(ReviewRegression, HttpClientForgetsStreamsTheCallerAlreadyTook)

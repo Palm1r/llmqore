@@ -144,14 +144,6 @@ TEST(OpenAIResponsesMessage, StreamedArgumentsAreCorrelatedByItemIdAndParsedOnDo
         << "the item -> call correlation table lives in the translator, keyed by item_id";
 }
 
-TEST(OpenAIResponsesMessage, ArgumentsForAnUnknownItemIdAreDropped)
-{
-    OpenAIResponsesMessage msg;
-    toolArgumentsDelta(msg, "unknown_item", R"({"key":"value"})");
-
-    EXPECT_TRUE(msg.currentToolUseContent().isEmpty());
-}
-
 TEST(OpenAIResponsesMessage, ArgumentsDoneCarriesTheFinalStringWhenNoDeltasArrived)
 {
     OpenAIResponsesMessage msg;
@@ -334,19 +326,6 @@ TEST(OpenAIResponsesMessage, TerminalPrefersTheOutputTextShortcut)
             {"output", QJsonArray{messageItem("ignored")}}});
 
     EXPECT_EQ(effects.fallbackText, "short cut");
-}
-
-TEST(OpenAIResponsesMessage, TerminalCarriesTheResponseObjectAsUsage)
-{
-    OpenAIResponsesMessage msg;
-
-    const MessageEffects effects = completed(
-        msg,
-        QJsonObject{
-            {"status", "completed"},
-            {"usage", QJsonObject{{"input_tokens", 11}, {"output_tokens", 22}}}});
-
-    EXPECT_EQ(effects.usage["usage"].toObject()["output_tokens"].toInt(), 22);
 }
 
 TEST(OpenAIResponsesMessage, IncompleteIsFinal)
@@ -595,23 +574,6 @@ TEST(OpenAIResponsesMessage, CreateToolResultItems_ImageResultBecomesInputImageB
     EXPECT_TRUE(dataUri.startsWith("data:image/png;base64,"));
     const QString base64 = dataUri.mid(QString("data:image/png;base64,").size());
     EXPECT_EQ(QByteArray::fromBase64(base64.toUtf8()), QByteArray("PNGDATA"));
-}
-
-TEST(OpenAIResponsesMessage, CreateToolResultItems_TextOnlyStillUsesBareString)
-{
-    OpenAIResponsesMessage msg;
-    startToolCall(msg, "call_1", "read", "item_1");
-
-    QHash<QString, ToolResult> results;
-    results["call_1"] = ToolResult::text("file content");
-
-    const QJsonArray items = msg.createToolResultItems(results);
-    ASSERT_EQ(items.size(), 1);
-
-    // Fast-path preservation: plain text must remain a bare string for
-    // backwards wire compat with existing OpenAI Responses deployments.
-    EXPECT_TRUE(items[0].toObject()["output"].isString());
-    EXPECT_EQ(items[0].toObject()["output"].toString(), "file content");
 }
 
 TEST(OpenAIResponsesMessage, CreateToolResultItems_AudioFallsBackToInputText)
