@@ -3,9 +3,12 @@
 
 #include <QCoreApplication>
 #include <QCommandLineParser>
+#include <QFile>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
 #include <QStringList>
 #include <QTimer>
 #include <QtDebug>
@@ -53,11 +56,19 @@ int main(int argc, char *argv[])
     parser.addOption(specOpt);
     parser.addPositionalArgument("url", "MCP server URL");
     parser.addPositionalArgument("tool", "Optional tool name to call", "[tool]");
+    parser.addPositionalArgument(
+        "args",
+        "Optional JSON object of tool arguments, or a path to a file containing it",
+        "[args]");
     parser.process(app);
 
     const QStringList positional = parser.positionalArguments();
     if (positional.isEmpty())
         parser.showHelp(1);
+    if (positional.size() > 3) {
+        qCritical().noquote() << "Too many positional arguments.";
+        return 1;
+    }
 
     const QString specStr = parser.value(specOpt);
     static const QStringList knownSpecs{
@@ -72,6 +83,38 @@ int main(int argc, char *argv[])
     cfg.spec = Mcp::parseHttpSpec(specStr);
 
     const QString toolToCall = positional.size() > 1 ? positional.at(1) : QString();
+    const QString argsArg =
+        (positional.size() > 2 ? positional.at(2) : QStringLiteral("{}")).trimmed();
+    QByteArray argsBytes;
+    if (argsArg.startsWith('{') || argsArg.startsWith('[')) {
+        argsBytes = argsArg.toUtf8();
+    } else {
+        const QFileInfo argsFile(argsArg);
+        if (!argsFile.isFile()) {
+            qCritical().noquote() << "Invalid tool arguments:" << argsArg
+                                  << "is neither a JSON object nor an existing file";
+            return 1;
+        }
+        QFile file(argsFile.absoluteFilePath());
+        if (!file.open(QIODevice::ReadOnly)) {
+            qCritical().noquote() << "Cannot open tool arguments file:"
+                                  << argsFile.absoluteFilePath()
+                                  << file.errorString();
+            return 1;
+        }
+        argsBytes = file.readAll();
+    }
+    QJsonParseError argsError;
+    const QJsonDocument argsDoc = QJsonDocument::fromJson(argsBytes, &argsError);
+    if (argsError.error != QJsonParseError::NoError || !argsDoc.isObject()) {
+        qCritical().noquote()
+            << "Invalid tool arguments:" << QString::fromUtf8(argsBytes)
+            << (argsError.error != QJsonParseError::NoError
+                    ? argsError.errorString()
+                    : QStringLiteral("expected a JSON object"));
+        return 1;
+    }
+    const QJsonObject toolArgs = argsDoc.object();
 
     qInfo().noquote() << "Endpoint:" << cfg.endpoint.toString();
     qInfo().noquote() << "Spec:   " << specStr;
@@ -133,7 +176,10 @@ int main(int argc, char *argv[])
                 }
 
                 qInfo().noquote() << QString("=== calling %1 ===").arg(toolToCall);
-                auto callFuture = client->callTool(toolToCall, QJsonObject{});
+                qInfo().noquote() << "  arguments:"
+                                  << QString::fromUtf8(
+                                         QJsonDocument(toolArgs).toJson(QJsonDocument::Compact));
+                auto callFuture = client->callTool(toolToCall, toolArgs);
                 auto *callWatcher = new QFutureWatcher<LLMQore::ToolResult>(&app);
                 QObject::connect(
                     callWatcher,
