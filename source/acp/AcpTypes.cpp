@@ -120,6 +120,36 @@ ClientSessionCapabilities ClientSessionCapabilities::fromJson(const QJsonObject 
     return Json::fromJson<ClientSessionCapabilities>(obj);
 }
 
+QJsonObject ElicitationFormCapabilities::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ElicitationFormCapabilities ElicitationFormCapabilities::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ElicitationFormCapabilities>(obj);
+}
+
+QJsonObject ElicitationUrlCapabilities::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ElicitationUrlCapabilities ElicitationUrlCapabilities::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ElicitationUrlCapabilities>(obj);
+}
+
+QJsonObject ElicitationCapabilities::toJson() const
+{
+    return Json::toJson(*this);
+}
+
+ElicitationCapabilities ElicitationCapabilities::fromJson(const QJsonObject &obj)
+{
+    return Json::fromJson<ElicitationCapabilities>(obj);
+}
+
 QJsonObject ClientCapabilities::toJson() const
 {
     return Json::toJson(*this);
@@ -839,6 +869,78 @@ QJsonObject WaitForTerminalExitResult::toJson() const
 WaitForTerminalExitResult WaitForTerminalExitResult::fromJson(const QJsonObject &obj)
 {
     return Json::fromJson<WaitForTerminalExitResult>(obj);
+}
+
+QJsonObject CreateElicitationParams::toJson() const
+{
+    QJsonObject o{{"mode", mode}, {"message", message}};
+    if (!sessionId.isEmpty()) {
+        o.insert("sessionId", sessionId);
+        if (!toolCallId.isEmpty())
+            o.insert("toolCallId", toolCallId);
+    } else if (!requestId.isUndefined()) {
+        o.insert("requestId", requestId);
+    }
+    if (mode == QLatin1String(ElicitationMode::Form)) {
+        o.insert("requestedSchema", requestedSchema);
+    } else if (mode == QLatin1String(ElicitationMode::Url)) {
+        o.insert("elicitationId", elicitationId);
+        o.insert("url", url);
+    }
+    return o;
+}
+
+CreateElicitationParams CreateElicitationParams::fromJson(const QJsonObject &obj)
+{
+    CreateElicitationParams p;
+    p.mode = obj.value("mode").toString();
+    p.message = obj.value("message").toString();
+    p.sessionId = obj.value("sessionId").toString();
+    p.toolCallId = obj.value("toolCallId").toString();
+    p.requestId = obj.value("requestId");
+    p.requestedSchema = obj.value("requestedSchema").toObject();
+    p.elicitationId = obj.value("elicitationId").toString();
+    p.url = obj.value("url").toString();
+    return p;
+}
+
+QJsonObject CreateElicitationResult::toJson() const
+{
+    QJsonObject o{{"action", action}};
+    if (action == QLatin1String(ElicitationAction::Accept) && !content.isEmpty())
+        o.insert("content", content);
+    return o;
+}
+
+CreateElicitationResult CreateElicitationResult::fromJson(const QJsonObject &obj)
+{
+    CreateElicitationResult r;
+    r.action = obj.value("action").toString();
+    if (r.action == QLatin1String(ElicitationAction::Accept))
+        r.content = obj.value("content").toObject();
+    return r;
+}
+
+CreateElicitationResult CreateElicitationResult::accepted(const QJsonObject &content)
+{
+    CreateElicitationResult r;
+    r.action = QString::fromLatin1(ElicitationAction::Accept);
+    r.content = content;
+    return r;
+}
+
+CreateElicitationResult CreateElicitationResult::declined()
+{
+    CreateElicitationResult r;
+    r.action = QString::fromLatin1(ElicitationAction::Decline);
+    return r;
+}
+
+CreateElicitationResult CreateElicitationResult::cancelled()
+{
+    CreateElicitationResult r;
+    r.action = QString::fromLatin1(ElicitationAction::Cancel);
+    return r;
 }
 
 } // namespace LLMQore::Acp

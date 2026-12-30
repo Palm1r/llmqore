@@ -13,6 +13,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <LLMQore/AcpElicitationProvider.hpp>
 #include <LLMQore/AcpFileSystemProvider.hpp>
 #include <LLMQore/AcpPermissionProvider.hpp>
 #include <LLMQore/AcpTerminalProvider.hpp>
@@ -39,11 +40,13 @@ public:
     void setPermissionProvider(AcpPermissionProvider *provider);
     void setFileSystemProvider(AcpFileSystemProvider *provider);
     void setTerminalProvider(AcpTerminalProvider *provider);
+    void setElicitationProvider(AcpElicitationProvider *provider);
     void setBooleanConfigOptionsSupported(bool supported);
 
     AcpPermissionProvider *permissionProvider() const { return m_permissionProvider.data(); }
     AcpFileSystemProvider *fileSystemProvider() const { return m_fsProvider.data(); }
     AcpTerminalProvider *terminalProvider() const { return m_terminalProvider.data(); }
+    AcpElicitationProvider *elicitationProvider() const { return m_elicitationProvider.data(); }
 
     QFuture<InitializeResult> connectAndInitialize(
         std::chrono::milliseconds timeout = std::chrono::seconds(15));
@@ -151,6 +154,7 @@ private:
     QPointer<AcpPermissionProvider> m_permissionProvider;
     QPointer<AcpFileSystemProvider> m_fsProvider;
     QPointer<AcpTerminalProvider> m_terminalProvider;
+    QPointer<AcpElicitationProvider> m_elicitationProvider;
     bool m_booleanConfigOptions = true;
 };
 

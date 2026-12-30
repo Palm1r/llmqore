@@ -51,11 +51,13 @@ sequenceDiagram
 `initialize` is where the host declares what it can do for the agent. The declared
 capabilities are derived from which providers are registered on `AcpClient`:
 
-| `clientCapabilities` field | Set `true` when… |
+| `clientCapabilities` field | Advertised when… |
 |---|---|
 | `fs.readTextFile` | an `AcpFileSystemProvider` is registered |
 | `fs.writeTextFile` | the provider reports write support |
 | `terminal` | an `AcpTerminalProvider` is registered |
+| `elicitation.form` | an `AcpElicitationProvider` reports form support |
+| `elicitation.url` | an `AcpElicitationProvider` reports URL support |
 
 The agent's reply (`agentCapabilities`) tells the host what *it* may use:
 

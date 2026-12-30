@@ -17,9 +17,11 @@ flowchart TD
     AC -->|session/request_permission| PP["AcpPermissionProvider"]
     AC -->|fs/read_text_file<br/>fs/write_text_file| FSP["AcpFileSystemProvider"]
     AC -->|terminal/*| TP["AcpTerminalProvider"]
+    AC -->|elicitation/create<br/>elicitation/complete| EP["AcpElicitationProvider"]
     PP --> UI["Permission UI"]
     FSP --> BUF["Editor buffers / disk"]
     TP --> TM["TerminalManager (QProcess per terminalId)"]
+    EP --> EUI["Form / URL consent UI"]
 ```
 
 ## Permission — `session/request_permission`
@@ -87,6 +89,38 @@ stateDiagram-v2
 **MVP shortcut:** ship without terminal support. Register no `AcpTerminalProvider`,
 advertise `terminal: false`, and the agent will avoid those calls. Add it once the
 chat + edit loop works end to end.
+
+## Elicitation — `elicitation/create`, `elicitation/complete`
+
+```
+bool supportsForm() const;
+bool supportsUrl() const;
+QFuture<CreateElicitationResult> createElicitation(const CreateElicitationParams &params);
+void completeElicitation(const QString &elicitationId);
+```
+
+`AcpClient` advertises `clientCapabilities.elicitation.form` and/or `.url` based on
+`supportsForm()` (default `true`) and `supportsUrl()` (default `false`). An incoming
+`elicitation/create` request using a mode the client did not advertise is rejected with
+JSON-RPC `-32602` (`InvalidParams`).
+
+Each request carries `message`, `mode` (`form` or `url`), and a flattened scope
+(`sessionId` with optional `toolCallId`, or `requestId`). The provider answers with
+`accept` (with optional `content` for forms), `decline`, or `cancel`. `AcpClient`
+forwards every `elicitation/complete` notification to `completeElicitation()` — including
+completions that arrive before the user answers — and the provider ignores unknown or
+already-completed IDs.
+
+**Host obligations for URL mode:**
+
+- Show the full URL and highlight its host, warning about suspicious or ambiguous domains
+  (including Punycode).
+- Ask for explicit user consent before opening the URL; `accept` means the user consented
+  to open it, not that the external flow has completed.
+- Never prefetch the URL, and open it in a secure context outside the agent's and model's
+  inspection.
+- Do not render clickable URLs in any elicitation field other than `url` in a URL-mode
+  request.
 
 ## Invariants
 

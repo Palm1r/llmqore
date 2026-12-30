@@ -11,6 +11,7 @@
 #include <LLMQore/AcpAgentConfig.hpp>
 #include <LLMQore/AcpAgentRegistry.hpp>
 #include <LLMQore/AcpClient.hpp>
+#include <LLMQore/AcpElicitationProvider.hpp>
 #include <LLMQore/AcpFileSystemProvider.hpp>
 #include <LLMQore/AcpPermissionProvider.hpp>
 #include <LLMQore/AcpTerminalProvider.hpp>
