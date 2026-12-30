@@ -293,11 +293,15 @@ TEST(AskOnce, CarriesAssistantBlocksNotJustText)
     Conversation conversation;
     conversation.addUser("Think about Qt.");
 
+    const QJsonArray answered{
+        QJsonObject{{"type", "thinking"}, {"thinking", "pondering"}, {"signature", "sig-9"}},
+        QJsonObject{{"type", "redacted_thinking"}, {"data", "sealed-9"}},
+        QJsonObject{{"type", "text"}, {"text", "A framework."}}};
+
     auto future = client.askOnce(conversation, {}, RequestMode::Buffered);
     transport.respondToLast(
         200,
-        R"({"content":[{"type":"thinking","thinking":"pondering","signature":"sig-9"},)"
-        R"({"type":"text","text":"A framework."}],"stop_reason":"end_turn"})");
+        QJsonDocument(QJsonObject{{"content", answered}, {"stop_reason", "end_turn"}}).toJson());
 
     for (int i = 0; i < 32 && !future.isFinished(); ++i)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
@@ -307,13 +311,18 @@ TEST(AskOnce, CarriesAssistantBlocksNotJustText)
     ASSERT_EQ(back.turns().size(), 2);
 
     const QList<TurnContent> &blocks = back.turns()[1].content;
-    ASSERT_EQ(blocks.size(), 2);
+    ASSERT_EQ(blocks.size(), 3);
 
     const auto *thinking = std::get_if<ThinkingContent>(&blocks[0]);
     ASSERT_NE(thinking, nullptr);
     EXPECT_EQ(thinking->thinking, "pondering");
     EXPECT_EQ(thinking->signature, "sig-9");
     EXPECT_EQ(back.turns()[1].text(), "A framework.");
+
+    const Conversation loaded = Conversation::fromJson(back.toJson());
+    const QJsonArray replayed = client.buildConversationPayload(loaded).value("messages").toArray();
+    ASSERT_EQ(replayed.size(), 2);
+    EXPECT_EQ(replayed[1].toObject().value("content").toArray(), answered);
 }
 
 TEST(AskOnce, PromptRequestReturnsTheOneTurnConversationItBuilt)
