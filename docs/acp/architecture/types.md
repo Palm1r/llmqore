@@ -30,7 +30,7 @@ This matches `Mcp::InitializeResult` field-for-idiom; the one deliberate diverge
 | Session | `NewSessionParams`, `NewSessionResult`, `LoadSessionParams`, `ResumeSessionParams`, `ListSessionsParams`, `ListSessionsResult`, `SessionInfo`, `SessionMode`, `SessionModeState`, `SessionConfigOption` |
 | Prompt | `PromptParams`, `PromptResult` (`stopReason`) |
 | Content | `ContentBlock` (tagged union), `Annotations`, `EmbeddedResource` |
-| Updates | `SessionUpdate` (tagged union), `ToolCall`, `ToolCallUpdate`, `ToolCallContent`, `ToolCallLocation`, `Plan`, `PlanEntry`, `AvailableCommand` |
+| Updates | `SessionUpdate` (tagged union), `SessionInfoUpdate`, `ToolCall`, `ToolCallUpdate`, `ToolCallContent`, `ToolCallLocation`, `Plan`, `PlanEntry`, `AvailableCommand` |
 | Permission | `RequestPermissionParams`, `PermissionOption`, `RequestPermissionResult`, `PermissionOutcome` |
 | FS | `ReadTextFileParams/Result`, `WriteTextFileParams/Result` |
 | Terminal | `CreateTerminalParams/Result`, `TerminalOutputParams/Result`, `WaitForExit*`, `Kill*`, `Release*`, `ExitStatus`, `EnvVariable` |

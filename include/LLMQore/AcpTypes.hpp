@@ -485,6 +485,7 @@ struct LLMQORE_EXPORT ToolCall
 {
     QString toolCallId;
     QString title;
+    QString name;
     QString kind;
     QString status;
     QList<ToolCallContent> content;
@@ -524,6 +525,16 @@ struct LLMQORE_EXPORT AvailableCommand
     static AvailableCommand fromJson(const QJsonObject &obj);
 };
 
+struct LLMQORE_EXPORT SessionInfoUpdate
+{
+    std::optional<QString> title;
+    std::optional<QString> updatedAt;
+    QJsonObject meta;
+
+    QJsonObject toJson() const;
+    static SessionInfoUpdate fromJson(const QJsonObject &obj);
+};
+
 namespace SessionUpdateKind {
 inline constexpr const char *UserMessageChunk   = "user_message_chunk";
 inline constexpr const char *AgentMessageChunk  = "agent_message_chunk";
@@ -542,13 +553,14 @@ struct LLMQORE_EXPORT SessionUpdate
 {
     QString sessionUpdate;
     std::optional<ContentBlock> content;
+    QString messageId;
     std::optional<Acp::ToolCall> toolCall;
     std::optional<Acp::Plan> plan;
     QList<AvailableCommand> availableCommands;
     QString currentModeId;
     QList<SessionConfigOption> configOptions;
     QJsonObject usage;
-    QString title;
+    std::optional<Acp::SessionInfoUpdate> sessionInfo;
 
     QJsonObject toJson() const;
     static SessionUpdate fromJson(const QJsonObject &obj);
@@ -702,6 +714,7 @@ using QueuedTypes = std::tuple<
     PromptResult,
     InitializeResult,
     NewSessionResult,
+    SessionInfoUpdate,
     SessionUpdate>;
 
 LLMQORE_EXPORT void registerMetatypes();
@@ -716,4 +729,5 @@ Q_DECLARE_METATYPE(LLMQore::Acp::SessionConfigOption)
 Q_DECLARE_METATYPE(LLMQore::Acp::PromptResult)
 Q_DECLARE_METATYPE(LLMQore::Acp::InitializeResult)
 Q_DECLARE_METATYPE(LLMQore::Acp::NewSessionResult)
+Q_DECLARE_METATYPE(LLMQore::Acp::SessionInfoUpdate)
 Q_DECLARE_METATYPE(LLMQore::Acp::SessionUpdate)

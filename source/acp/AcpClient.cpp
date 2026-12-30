@@ -28,6 +28,8 @@ ToolCall mergeToolCall(ToolCall base, const ToolCall &upd)
         base.toolCallId = upd.toolCallId;
     if (!upd.title.isEmpty())
         base.title = upd.title;
+    if (!upd.name.isEmpty())
+        base.name = upd.name;
     if (!upd.kind.isEmpty())
         base.kind = upd.kind;
     if (!upd.status.isEmpty())
@@ -288,13 +290,13 @@ void AcpClient::handleSessionUpdate(const QJsonObject &params)
 
     if (kind == QLatin1String(SessionUpdateKind::UserMessageChunk)) {
         if (u.content)
-            emit userMessageChunk(sid, *u.content);
+            emit userMessageChunk(sid, *u.content, u.messageId);
     } else if (kind == QLatin1String(SessionUpdateKind::AgentMessageChunk)) {
         if (u.content)
-            emit agentMessageChunk(sid, *u.content);
+            emit agentMessageChunk(sid, *u.content, u.messageId);
     } else if (kind == QLatin1String(SessionUpdateKind::AgentThoughtChunk)) {
         if (u.content)
-            emit agentThoughtChunk(sid, *u.content);
+            emit agentThoughtChunk(sid, *u.content, u.messageId);
     } else if (kind == QLatin1String(SessionUpdateKind::ToolCall)) {
         if (u.toolCall) {
             m_sessions[sid].tools.insert(u.toolCall->toolCallId, *u.toolCall);
@@ -315,7 +317,8 @@ void AcpClient::handleSessionUpdate(const QJsonObject &params)
     } else if (kind == QLatin1String(SessionUpdateKind::UsageUpdate)) {
         emit usageUpdated(sid, u.usage);
     } else if (kind == QLatin1String(SessionUpdateKind::SessionInfoUpdate)) {
-        emit sessionInfoUpdated(sid, u.title);
+        if (u.sessionInfo)
+            emit sessionInfoUpdated(sid, *u.sessionInfo);
     } else {
         qCDebug(llmAcpLog).noquote() << "ACP: unknown session/update kind:" << kind;
     }
